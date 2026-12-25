@@ -14,8 +14,7 @@ import java.net.URLDecoder
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.UUID
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
+import java.util.concurrent.atomic.AtomicInteger
 
 class DeviceFingerprint(private val context: Context) {
 
@@ -59,9 +58,13 @@ class DeviceFingerprint(private val context: Context) {
     val adid: String
         get() = getOrCreate("adid") { UUID.randomUUID().toString() }
 
-    /** X-Pigeon-Session-Id — one per install, not per request. */
+    /**
+     * X-Pigeon-Session-Id — matches the client's `UFS-<uuid>-<counter>` shape.
+     * The UUID is stable within one app process; the counter is advanced on explicit session
+     * transitions, never per request.
+     */
     val pigeonSessionId: String
-        get() = getOrCreate("pigeon_session_id") { "UFS-${UUID.randomUUID()}-1" }
+        get() = "UFS-$processPigeonUuid-${pigeonCounter.get()}"
 
     var waterfallId: String
         get() = getOrCreate("waterfall_id") { UUID.randomUUID().toString() }
@@ -75,35 +78,6 @@ class DeviceFingerprint(private val context: Context) {
             }
         }
 
-    val metaUsdid: String
-        get() = getOrCreate("x_meta_usdid_266") {
-            val raw = ByteArray(199)
-            secureRandom.nextBytes(raw)
-            Base64.encodeToString(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                .take(266).padEnd(266, 'A')
-        }
-
-    val metaZca: String
-        get() = getOrCreate("x_meta_zca_691") {
-            val raw = ByteArray(518)
-            secureRandom.nextBytes(raw)
-            Base64.encodeToString(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                .take(691).padEnd(691, 'A')
-        }
-
-    var metaZca2: String
-        get() = getOrCreate("x_meta_zca2_130") {
-            val raw = ByteArray(97)
-            secureRandom.nextBytes(raw)
-            Base64.encodeToString(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                .take(130).padEnd(130, 'A')
-        }
-        set(value) {
-            if (value.length >= 100 && value != "null") {
-                prefs.edit().putString("x_meta_zca2_130", value).apply()
-            }
-        }
-
     var caaAccessContext: String
         get() = prefs.getString("caa_access_context", "") ?: ""
         set(value) {
@@ -112,8 +86,47 @@ class DeviceFingerprint(private val context: Context) {
             }
         }
 
-    val deviceHmacKeyHex: String
-        get() = getOrCreate("device_hmac_key_hex") { randomHex(64) }
+    var twoFactorContext: String
+        get() = prefs.getString("two_factor_context", "") ?: ""
+        set(value) {
+            if (value.isNotBlank() && value != "null") {
+                prefs.edit().putString("two_factor_context", value).apply()
+            }
+        }
+
+    var igUShbid: String
+        get() = prefs.getString("ig_u_shbid", "") ?: ""
+        set(value) {
+            if (value.isNotBlank()) prefs.edit().putString("ig_u_shbid", value).apply()
+        }
+
+    var igUShbts: String
+        get() = prefs.getString("ig_u_shbts", "") ?: ""
+        set(value) {
+            if (value.isNotBlank()) prefs.edit().putString("ig_u_shbts", value).apply()
+        }
+
+    var igUDirectRegionHint: String
+        get() = prefs.getString("ig_u_direct_region_hint", "") ?: ""
+        set(value) {
+            if (value.isNotBlank()) prefs.edit().putString("ig_u_direct_region_hint", value).apply()
+        }
+
+    var metaZca: String
+        get() = prefs.getString("meta_zca", "") ?: ""
+        set(value) {
+            if (value.isNotBlank()) prefs.edit().putString("meta_zca", value).apply()
+        }
+
+    var metaZca2: String
+        get() = prefs.getString("meta_zca2", "") ?: ""
+        set(value) {
+            if (value.isNotBlank()) prefs.edit().putString("meta_zca2", value).apply()
+        }
+
+    fun clearMetaZca2() {
+        prefs.edit().remove("meta_zca2").apply()
+    }
 
     var keyHash: String
         get() = prefs.getString("keystore_key_hash", "") ?: ""
@@ -181,17 +194,14 @@ class DeviceFingerprint(private val context: Context) {
             if (value.isNotBlank()) prefs.edit().putString("server_www_claim", value).apply()
         }
 
+    /** Server-issued www-claim token, or `0` before a session exists. Never computed locally. */
+    val wwwClaim: String
+        get() = serverWwwClaim.ifBlank { "0" }
+
     var selfUserId: String
         get() = prefs.getString("self_user_id", "")?.takeIf { it.isNotBlank() } ?: dsUserId
         set(value) {
             if (value.isNotBlank()) prefs.edit().putString("self_user_id", value).apply()
-        }
-
-    val selfUserIdB64: String
-        get() {
-            val uid = selfUserId.ifBlank { dsUserId }
-            if (uid.isBlank()) return ""
-            return Base64.encodeToString(uid.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         }
 
     var selfUsername: String
@@ -265,22 +275,8 @@ class DeviceFingerprint(private val context: Context) {
         }
     }
 
-    fun computeWwwClaim(payloadBytes: ByteArray, isPreSession: Boolean): String {
-        if (isPreSession || sessionId.isBlank()) return "0"
-        if (serverWwwClaim.startsWith("hmac.")) return serverWwwClaim
-        return try {
-            val keyBytes = deviceHmacKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
-            mac.update(sessionId.toByteArray(Charsets.UTF_8))
-            mac.update(payloadBytes)
-            val b64 = Base64.encodeToString(
-                mac.doFinal(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
-            )
-            "hmac.AR0${b64.take(45)}"
-        } catch (_: Exception) {
-            serverWwwClaim.ifBlank { "0" }
-        }
+    fun advancePigeonSessionCounter() {
+        pigeonCounter.incrementAndGet()
     }
 
     fun rotateDeviceIdentity() {
@@ -291,30 +287,28 @@ class DeviceFingerprint(private val context: Context) {
             .putString("x_ig_android_id", "android-${randomHex(16)}")
             .remove("csrftoken").remove("ig_did").remove("x_meta_usdid_266")
             .remove("x_meta_zca_691").remove("x_meta_zca2_130")
-            .remove("challenge_nonce").remove("caa_access_context")
+            .remove("challenge_nonce").remove("caa_access_context").remove("two_factor_context")
+            .remove("meta_zca").remove("meta_zca2")
             .apply()
     }
 
     fun getAllSavedSecretsSummary(): Map<String, String> = linkedMapOf(
-        "x-ig-device-id" to deviceId,
-        "x-ig-family-device-id" to familyDeviceId,
-        "x-ig-android-id" to androidId,
-        "adid" to adid,
-        "x-mid" to mid,
-        "csrftoken" to "${csrfToken.take(10)}... (${csrfToken.length}c)",
+        "x-ig-device-id" to if (deviceId.isNotBlank()) "(stored)" else "(none)",
+        "x-ig-family-device-id" to if (familyDeviceId.isNotBlank()) "(stored)" else "(none)",
+        "x-ig-android-id" to if (androidId.isNotBlank()) "(stored)" else "(none)",
+        "adid" to if (adid.isNotBlank()) "(stored)" else "(none)",
+        "x-mid" to if (mid.isNotBlank()) "(stored)" else "(none)",
+        "csrftoken" to if (csrfToken.isNotBlank()) "(stored)" else "(none)",
         "pwd_key_id" to pwdKeyId.ifBlank { "(none)" },
-        "key_hash (SHA-256)" to keyHash.ifBlank { "(pending)" },
-        "challenge_nonce" to challengeNonce.ifBlank { "(none)" },
-        "ds_user_id" to dsUserId.ifBlank { "(none)" },
-        "self.user_id" to selfUserId.ifBlank { "(none)" },
-        "b64(self.user_id)" to selfUserIdB64.ifBlank { "(none)" },
-        "sessionid" to if (sessionId.isNotBlank()) "${sessionId.take(12)}..." else "(none)",
-        "authorization" to if (igAuth.isNotBlank()) "${igAuth.take(28)}..." else "(none)",
-        "ig-u-rur" to rur.ifBlank { "(awaiting server)" },
-        "x-ig-www-claim" to serverWwwClaim,
-        "x-meta-usdid" to "${metaUsdid.take(18)}... (${metaUsdid.length}c)",
-        "x-meta-zca" to "${metaZca.take(18)}... (${metaZca.length}c)",
-        "x-meta-zca2" to "${metaZca2.take(18)}... (${metaZca2.length}c)"
+        "key_hash (SHA-256)" to if (keyHash.isNotBlank()) "(stored)" else "(pending)",
+        "challenge_nonce" to if (challengeNonce.isNotBlank()) "(stored)" else "(none)",
+        "ds_user_id" to if (dsUserId.isNotBlank()) "(stored)" else "(none)",
+        "self.user_id" to if (selfUserId.isNotBlank()) "(stored)" else "(none)",
+        "sessionid" to if (sessionId.isNotBlank()) "(stored)" else "(none)",
+        "authorization" to if (igAuth.isNotBlank()) "(stored)" else "(none)",
+        "ig-u-rur" to if (rur.isNotBlank()) "(stored)" else "(awaiting server)",
+        "x-ig-www-claim" to if (serverWwwClaim.isBlank() || serverWwwClaim == "0") "(none)" else "(stored)",
+        "x-meta-usdid" to "(generated on demand)"
     )
 
     fun clearSession() {
@@ -324,6 +318,8 @@ class DeviceFingerprint(private val context: Context) {
             .remove("pre_session_state").remove("two_factor_state")
             .remove("two_factor_nav_state").remove("totp_form_state")
             .remove("allow_state").remove("challenge_nonce").remove("ig_u_rur")
+            .remove("caa_access_context").remove("two_factor_context")
+            .remove("ig_u_shbid").remove("ig_u_shbts").remove("ig_u_direct_region_hint")
             .putString("server_www_claim", "0")
             .apply()
     }
@@ -339,6 +335,8 @@ class DeviceFingerprint(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "aetherion_dynamic_secrets"
         private val secureRandom = SecureRandom()
+        private val processPigeonUuid: String = UUID.randomUUID().toString()
+        private val pigeonCounter = AtomicInteger(0)
 
         fun randomHex(len: Int): String {
             val bytes = ByteArray((len + 1) / 2)

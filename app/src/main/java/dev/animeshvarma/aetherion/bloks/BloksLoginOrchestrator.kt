@@ -5,18 +5,23 @@ import dev.animeshvarma.aetherion.auth.LoginStep
 import dev.animeshvarma.aetherion.auth.NoopLoginObserver
 import dev.animeshvarma.aetherion.auth.StepStatus
 import dev.animeshvarma.aetherion.auth.TerminalLevel
+import dev.animeshvarma.aetherion.crypto.PasswordEncryptor
+import dev.animeshvarma.aetherion.crypto.ZcaAttestationManager
+import dev.animeshvarma.aetherion.network.BloksLoginParser
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.network.ProfileEndpointPaths
+import dev.animeshvarma.aetherion.network.UsdidRegistrationManager
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.network.models.HighlightReelItem
 import dev.animeshvarma.aetherion.network.models.MediaFeedItem
 import dev.animeshvarma.aetherion.network.models.OwnProfileData
 import dev.animeshvarma.aetherion.network.models.ProfileUserDetail
-import dev.animeshvarma.aetherion.util.Constants
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.ResponseBody
 import retrofit2.Response
 
@@ -35,14 +40,49 @@ data class LoginResult(
     val was2faFlow: Boolean = false
 )
 
+/**
+ * CAA/Bloks direct ("Use another profile") password login flow, aligned to the captured v460
+ * direct sequence:
+ *
+ *  1. prepare attestation headers (ZCA/USDID) and pre-login oxygen preloads
+ *  2. bootstrap the password-encryption key only when the cached key is unavailable (fresh state)
+ *  3. request an Android Keystore challenge (`attestation/create_android_keystore/`) and sign it
+ *  4. mint the CAA account access context (`process_client_data_and_redirect/`)
+ *  5. log profiles + fetch badges (`log_profiles_ats/`, `badge_fetch/`)
+ *  6. load `login_homepage/` then `oauth.token.fetch.async/`
+ *  7. submit credentials via Bloks `send_login_request` with `X-IG-Attest-Params`
+ *  8. apply the session returned inside the Bloks layout / auth headers
+ *  9. probe the session and load the signed-in profile (read-only)
+ *
+ * The direct flow does not call AYHM-only `zr/dual_tokens` or `auth_login_request`.
+ */
 class BloksLoginOrchestrator(
     private val apiClient: InstagramApiClient,
-    private val deviceFingerprint: DeviceFingerprint
+    private val deviceFingerprint: DeviceFingerprint,
+    private val zcaAttestationManager: ZcaAttestationManager,
+    private val usdidRegistrationManager: UsdidRegistrationManager
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val executedSteps = mutableListOf<String>()
 
-    // ---------------------------------------------------------------- login
+    private suspend fun runPreLoginBloksStep(
+        stepName: String,
+        observer: LoginObserver,
+        call: suspend () -> Response<ResponseBody>?
+    ): Int {
+        val response = runCatching { call() }.getOrNull()
+        val code = response?.code() ?: 0
+        if (code == 429) {
+            observer.step(LoginStep.DEVICE, StepStatus.FAILED, "pre-login HTTP 429")
+            throw AuthFailedException("Instagram rejected pre-login step $stepName (HTTP 429).")
+        }
+        if (response?.isSuccessful == true) {
+            observer.log(TerminalLevel.GOOD, "$stepName HTTP $code")
+        } else {
+            observer.log(TerminalLevel.WARN, "$stepName HTTP $code")
+        }
+        return code
+    }
 
     suspend fun login(
         username: String,
@@ -51,202 +91,497 @@ class BloksLoginOrchestrator(
     ): LoginResult {
         executedSteps.clear()
         deviceFingerprint.clearSession()
-        val user = username.trim()
+        apiClient.recordNavigation("MainActivity", "login_home", "login_tap")
+        val cleanUsername = username.trim()
 
-        // ── 1. DEVICE ───────────────────────────────────────────────
-        observer.step(LoginStep.DEVICE, StepStatus.RUNNING, "POST launcher/sync")
-        observer.log(TerminalLevel.INFO, "POST /api/v1/launcher/sync/")
-        val keyReady = runCatching { apiClient.bootstrapPasswordKey() }.getOrDefault(false)
-        val keyId = deviceFingerprint.pwdKeyId
-
-        if (keyReady) {
-            observer.log(TerminalLevel.GOOD, "password key received · key_id=$keyId")
-            observer.step(LoginStep.DEVICE, StepStatus.DONE, "key id $keyId")
-            executedSteps += "1. launcher/sync (key=$keyId)"
-        } else {
-            observer.log(
-                TerminalLevel.WARN,
-                "no password key in response — using #PWD_INSTAGRAM:0 plaintext"
+        // ---- 0. Attestation headers (x-meta-zca, USDID registration, x-meta-zca2) ----
+        observer.step(LoginStep.DEVICE, StepStatus.RUNNING, "preparing attestation")
+        if (!prepareAttestation(observer)) {
+            observer.step(LoginStep.DEVICE, StepStatus.FAILED, "attestation unavailable")
+            throw AuthFailedException(
+                "Attestation headers are unavailable. Login cannot proceed."
             )
-            observer.step(LoginStep.DEVICE, StepStatus.DONE, "no key · plaintext fallback")
-            executedSteps += "1. launcher/sync (no key)"
         }
-        delay(300)
+        observer.step(LoginStep.DEVICE, StepStatus.DONE, "attestation ready")
+        executedSteps += "0. attestation headers prepared"
+        delay(100)
 
-        // ── 2. ATTEST ───────────────────────────────────────────────
-        observer.step(LoginStep.ATTEST, StepStatus.RUNNING, "requesting challenge nonce")
+        // ---- 0b. Pre-login oxygen preloads Bloks screen ----------------
+        observer.log(TerminalLevel.INFO, "POST /api/v1/bloks/apps/...oxygen_preloads_terms_of_service/")
+        val oxygenResponse = runCatching { apiClient.oxygenPreloads() }.getOrNull()
+        val oxygenCode = oxygenResponse?.code() ?: 0
+        LoggingInterceptor.logInfo("CAA", "oxygen_preloads HTTP $oxygenCode")
+        if (oxygenCode == 429) {
+            observer.step(LoginStep.DEVICE, StepStatus.FAILED, "pre-login HTTP 429")
+            throw AuthFailedException("Instagram rejected pre-login bootstrap (HTTP 429).")
+        }
+        if (oxygenResponse?.isSuccessful == true) {
+            observer.log(TerminalLevel.GOOD, "pre-login bootstrap HTTP $oxygenCode")
+        } else {
+            observer.log(TerminalLevel.WARN, "pre-login bootstrap HTTP $oxygenCode")
+        }
+        executedSteps += "0b. oxygen_preloads (HTTP $oxygenCode)"
+        delay(120)
+
+        // ---- 1. Fresh-install password key bootstrap (skipped when cached) ----
+        observer.step(LoginStep.DEVICE, StepStatus.RUNNING, "preparing device")
+        val keyCached = PasswordEncryptor.isAvailable()
+        if (keyCached) {
+            observer.log(TerminalLevel.GOOD, "password encryption key cached (warm state)")
+            observer.step(LoginStep.DEVICE, StepStatus.DONE, "key cached")
+            executedSteps += "1. device bootstrap (key cached)"
+        } else {
+            observer.log(TerminalLevel.INFO, "GET /api/v1/qe/sync/")
+            val keyReady = runCatching { apiClient.syncPasswordKey() }.getOrDefault(false)
+            if (keyReady) {
+                observer.log(TerminalLevel.GOOD, "password encryption key ready")
+                observer.step(LoginStep.DEVICE, StepStatus.DONE, "key ready")
+                executedSteps += "1. device bootstrap (key ready)"
+            } else {
+                observer.log(
+                    TerminalLevel.WARN,
+                    "password encryption key unavailable — cannot build #PWD_INSTAGRAM:4"
+                )
+                observer.step(LoginStep.DEVICE, StepStatus.DONE, "key unavailable")
+                executedSteps += "1. device bootstrap (key unavailable)"
+            }
+            // Fresh-install fallback only: the captured warm direct flow has no qe/launcher calls.
+            runCatching { apiClient.launcherSync() }
+        }
+        delay(150)
+
+        // ---- 2. Keystore attestation ------------------------------------
+        observer.step(LoginStep.ATTEST, StepStatus.RUNNING, "requesting challenge")
         observer.log(TerminalLevel.INFO, "POST /api/v1/attestation/create_android_keystore/")
-
+        val keystoreResponse = runCatching { apiClient.createAndroidKeystore() }.getOrNull()
+        val nonce = deviceFingerprint.challengeNonce
         var attestHeader: String? = null
-        val keystore = runCatching { apiClient.createAndroidKeystore(true) }.getOrNull()
-        val nonce = keystore?.body()?.challenge_nonce.orEmpty()
-
         if (nonce.isNotBlank()) {
-            deviceFingerprint.challengeNonce = nonce
             attestHeader = runCatching { apiClient.buildAttestHeader(nonce) }.getOrNull()
         }
-
         if (attestHeader != null) {
-            observer.log(
-                TerminalLevel.GOOD,
-                "attestation signed · nonce ${nonce.take(18)}… · ${attestHeader.length}C"
-            )
+            observer.log(TerminalLevel.GOOD, "attestation header generated")
             observer.step(
                 LoginStep.ATTEST, StepStatus.DONE,
-                "HTTP ${keystore?.code() ?: 0} · signed"
+                "HTTP ${keystoreResponse?.code() ?: 0} · signed"
             )
-            executedSteps += "2. keystore (signed nonce=${nonce.take(8)})"
+            executedSteps += "2. attestation (signed)"
         } else {
-            observer.log(TerminalLevel.WARN, "attestation unavailable — continuing unattested")
-            observer.step(LoginStep.ATTEST, StepStatus.DONE, "unattested")
-            executedSteps += "2. keystore (unattested)"
+            observer.log(TerminalLevel.WARN, "attestation header unavailable")
+            observer.step(
+                LoginStep.ATTEST, StepStatus.DONE,
+                "HTTP ${keystoreResponse?.code() ?: 0} · unattested"
+            )
+            executedSteps += "2. attestation (unattested)"
         }
-        delay(300)
+        delay(150)
 
-        // ── 3. SUBMIT ───────────────────────────────────────────────
-        observer.step(LoginStep.SUBMIT, StepStatus.RUNNING, "encrypting password")
-        observer.log(TerminalLevel.INFO, "#PWD_INSTAGRAM:4 · AES-256-GCM key + RSA wrap")
-        observer.log(TerminalLevel.INFO, "POST /api/v1/accounts/login/")
+        // ---- 3. CAA context + credential submission ---------------------
+        observer.step(LoginStep.SUBMIT, StepStatus.RUNNING, "preparing login request")
+        observer.log(TerminalLevel.INFO, "POST /api/v1/bloks/async_action/...process_client_data_and_redirect/")
+        val aac = runCatching { apiClient.fetchCaaAccessContext() }.getOrDefault("")
+        if (aac.isBlank()) {
+            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "no CAA context")
+            throw AuthFailedException(
+                "Could not obtain the CAA account access context. Login cannot proceed."
+            )
+        }
+        observer.log(TerminalLevel.GOOD, "CAA account access context acquired")
 
-        val response = apiClient.legacyLogin(user, password, attestHeader)
-        val body = readRawResponse(response)
-        executedSteps += "3. accounts/login (HTTP ${response.code()})"
+        // ---- 3a. Logged-out welcome prefetches + direct login homepage ----
+        val logProfilesCode = runPreLoginBloksStep("log_profiles_ats", observer) {
+            apiClient.logProfilesAts()
+        }
+        executedSteps += "3a. log_profiles_ats (HTTP $logProfilesCode)"
+        delay(80)
+
+        val badgeCode = runPreLoginBloksStep("badge_fetch", observer) {
+            apiClient.badgeFetch()
+        }
+        executedSteps += "3b. badge_fetch (HTTP $badgeCode)"
+        delay(120)
+
+        val homepageCode = runPreLoginBloksStep("login_homepage", observer) {
+            apiClient.loginHomepage(cleanUsername)
+        }
+        executedSteps += "3c. login_homepage (HTTP $homepageCode)"
+        delay(120)
+
+        val oauthCode = runPreLoginBloksStep("oauth.token.fetch", observer) {
+            apiClient.caaOauthTokenFetch(cleanUsername)
+        }
+        executedSteps += "3d. oauth.token.fetch (HTTP $oauthCode)"
+        delay(120)
 
         observer.log(
             TerminalLevel.INFO,
-            "← HTTP ${response.code()} · ${body.length} bytes"
+            "POST /api/v1/bloks/async_action/...send_login_request/ " +
+                "(encrypted=${PasswordEncryptor.isAvailable()})"
         )
-
-        if (response.code() == 0) {
+        val response = runCatching {
+            apiClient.sendLoginRequest(cleanUsername, password, attestHeader = attestHeader)
+        }.getOrElse {
             observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "network error")
-            throw AuthFailedException("Network unreachable: $body")
+            throw AuthFailedException("Network request failed while submitting login.")
         }
-
-        if (body.isNotBlank()) {
+        val body = apiClient.readRaw(response)
+        val reason = BloksLoginParser.describeFailure(body)
+        val wrongPassword = BloksLoginParser.hasWrongPassword(body)
+        val needsTwoStep = BloksLoginParser.needsTwoStep(body)
+        observer.log(
+            TerminalLevel.INFO,
+            "login response HTTP ${response.code()} · wrong-password=$wrongPassword · 2fa=$needsTwoStep · $reason"
+        )
+        LoggingInterceptor.logInfo(
+            "AUTH",
+            "send_login_request HTTP ${response.code()} ${response.message().trim()} · " +
+                "wrong-password=$wrongPassword · 2fa=$needsTwoStep · $reason · " +
+                BloksLoginParser.safeErrorSummary(body)
+        )
+        if (response.code() >= 400 || reason == "no explicit error marker") {
             observer.log(
-                if (response.isSuccessful) TerminalLevel.GOOD else TerminalLevel.ERROR,
-                body.take(400)
+                TerminalLevel.INFO,
+                "login response summary: ${BloksLoginParser.safeErrorSummary(body)}"
             )
         }
 
-        extractTwoFactorIdentifier(body)?.let { id ->
-            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "2FA required")
-            throw TwoFactorRequiredException(id)
+        if (response.code() == 0) {
+            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "network error")
+            throw AuthFailedException("Network unreachable during login.")
         }
 
-        if (deviceFingerprint.sessionId.isBlank()) {
-            val msg = describeFailure(response.code(), body)
-            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "HTTP ${response.code()}")
-            throw AuthFailedException(msg)
+        if (wrongPassword) {
+            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "wrong password")
+            throw AuthFailedException("Instagram rejected the username/password combination.")
         }
 
-        val (pk, name) = extractLoggedInUser(body) ?: (deviceFingerprint.dsUserId to user)
-        deviceFingerprint.selfUserId = pk
-        deviceFingerprint.selfUsername = name
-        deviceFingerprint.selfUsername = name
-
-        observer.log(TerminalLevel.GOOD, "sessionid acquired · ds_user_id=$pk")
-        observer.step(LoginStep.SUBMIT, StepStatus.DONE, "HTTP ${response.code()} · session minted")
-        delay(280)
-
-        // ── 4. SESSION ──────────────────────────────────────────────
-        observer.step(LoginStep.SESSION, StepStatus.RUNNING, "accounts/current_user")
-        observer.log(TerminalLevel.INFO, "GET /api/v1/accounts/current_user/")
-
-        val probe = runCatching { apiClient.currentUserRaw() }.getOrNull()
-        val probeCode = probe?.code() ?: 0
-
-        if (probeCode == 401 || probeCode == 403) {
-            observer.step(LoginStep.SESSION, StepStatus.FAILED, "HTTP $probeCode")
-            throw AuthFailedException("Session was rejected by Instagram (HTTP $probeCode)")
+        val payload = BloksLoginParser.parse(body)
+        if (payload != null && payload.isSuccess) {
+            applySession(payload)
+            LoggingInterceptor.logInfo("AUTH", "login session acquired (layout)")
+            executedSteps += "3e. send_login_request (session minted)"
+            observer.log(TerminalLevel.GOOD, "session acquired")
+            observer.step(LoginStep.SUBMIT, StepStatus.DONE, "HTTP ${response.code()} · session")
+            delay(150)
+            finishSession(observer)
+            return sessionResult(cleanUsername, was2fa = false)
         }
 
-        observer.log(
-            if (probe?.isSuccessful == true) TerminalLevel.GOOD else TerminalLevel.WARN,
-            "current_user → HTTP $probeCode"
-        )
-        observer.step(
-            LoginStep.SESSION, StepStatus.DONE,
-            if (probe?.isSuccessful == true) "verified" else "HTTP $probeCode"
-        )
-        executedSteps += "4. current_user (HTTP $probeCode)"
+        if (deviceFingerprint.sessionId.isNotBlank() && deviceFingerprint.dsUserId.isNotBlank()) {
+            LoggingInterceptor.logInfo("AUTH", "login session acquired (headers/cookies)")
+            executedSteps += "3e. send_login_request (cookies)"
+            observer.log(TerminalLevel.GOOD, "session acquired")
+            observer.step(LoginStep.SUBMIT, StepStatus.DONE, "HTTP ${response.code()} · session")
+            delay(150)
+            finishSession(observer)
+            return sessionResult(cleanUsername, was2fa = false)
+        }
 
-        return LoginResult(
-            success = true,
-            sessionId = deviceFingerprint.sessionId,
-            userId = pk.ifBlank { deviceFingerprint.dsUserId },
-            username = name,
-            was2faFlow = false
+        val twoStepContext = BloksLoginParser.extractTwoStepContext(body)
+        if (twoStepContext.isNotBlank() || needsTwoStep) {
+            deviceFingerprint.twoFactorContext = twoStepContext
+            deviceFingerprint.selfUsername = cleanUsername
+            executedSteps += "3e. send_login_request (two-factor required)"
+            observer.log(TerminalLevel.WARN, "two-factor verification required")
+            observer.step(LoginStep.SUBMIT, StepStatus.DONE, "two-factor required")
+            throw TwoFactorRequiredException(
+                twoStepContext,
+                "Two-factor verification is required for this account."
+            )
+        }
+
+        observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "no session")
+        val httpLabel = listOf(response.code().toString(), response.message().trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        throw AuthFailedException(
+            "Instagram did not return a session (HTTP $httpLabel, $reason)."
         )
     }
 
+    // ---------------------------------------------------------------- session
+
+    private fun applySession(payload: BloksLoginParser.Payload) {
+        deviceFingerprint.igAuth = payload.authorization
+        deviceFingerprint.sessionId = payload.sessionId
+        deviceFingerprint.dsUserId = payload.dsUserId
+        deviceFingerprint.selfUserId = payload.dsUserId
+        payload.rur?.takeIf { it.isNotBlank() }?.let { deviceFingerprint.rur = it.trim('"') }
+        payload.wwwClaim?.takeIf { it.isNotBlank() }?.let { deviceFingerprint.serverWwwClaim = it }
+        payload.username?.takeIf { it.isNotBlank() }?.let { deviceFingerprint.selfUsername = it }
+    }
+
+    private suspend fun finishSession(observer: LoginObserver) {
+        observer.step(LoginStep.SESSION, StepStatus.RUNNING, "verifying session")
+        observer.log(TerminalLevel.INFO, "GET /api/v1/accounts/current_user/")
+        val probe = runCatching { apiClient.currentUser() }.getOrNull()
+        val code = probe?.code() ?: 0
+        if (code == 401 || code == 403) {
+            observer.step(LoginStep.SESSION, StepStatus.FAILED, "HTTP $code")
+            throw AuthFailedException("Instagram rejected the new session (HTTP $code).")
+        }
+        if (probe != null && probe.isSuccessful) {
+            runCatching {
+                val raw = apiClient.readRaw(probe)
+                val root = json.parseToJsonElement(raw).jsonObject
+                val user = root["user"] as? JsonObject
+                (user?.get("pk") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {
+                    deviceFingerprint.selfUserId = it
+                }
+                (user?.get("username") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {
+                    deviceFingerprint.selfUsername = it
+                }
+            }
+        }
+        observer.log(
+            if (probe != null && probe.isSuccessful) TerminalLevel.GOOD else TerminalLevel.WARN,
+            "session probe HTTP $code"
+        )
+        LoggingInterceptor.logInfo(
+            "AUTH",
+            "session probe HTTP $code ${if (probe != null && probe.isSuccessful) "ok" else "unconfirmed"}"
+        )
+        observer.step(
+            LoginStep.SESSION, StepStatus.DONE,
+            if (probe != null && probe.isSuccessful) "verified" else "HTTP $code"
+        )
+        deviceFingerprint.selfUsername = deviceFingerprint.selfUsername.ifBlank { "account" }
+    }
+
+    private fun sessionResult(username: String, was2fa: Boolean) = LoginResult(
+        success = true,
+        sessionId = deviceFingerprint.sessionId,
+        userId = deviceFingerprint.selfUserId.ifBlank { deviceFingerprint.dsUserId },
+        username = deviceFingerprint.selfUsername.ifBlank { username },
+        was2faFlow = was2fa
+    )
+
+    // ---------------------------------------------------------------- pre-login structural check
+
+    suspend fun runPreloginStructuralCheck(
+        observer: LoginObserver = NoopLoginObserver,
+        username: String = ""
+    ): Boolean {
+        executedSteps.clear()
+        deviceFingerprint.clearSession()
+        observer.step(LoginStep.DEVICE, StepStatus.RUNNING, "structural pre-login check")
+        if (!prepareAttestation(observer)) {
+            LoggingInterceptor.logInfo("ATTEST", "prelogin_check result=failed reason=attestation")
+            return false
+        }
+
+        val oxygenResponse = runCatching { apiClient.oxygenPreloads() }.getOrNull()
+        val oxygenCode = oxygenResponse?.code() ?: 0
+        LoggingInterceptor.logInfo("CAA", "prelogin oxygen_preloads HTTP $oxygenCode")
+        if (oxygenCode == 429) {
+            LoggingInterceptor.logInfo("ATTEST", "prelogin_check result=failed reason=oxygen_429")
+            return false
+        }
+
+        val keyCached = PasswordEncryptor.isAvailable()
+        val keyReady = keyCached ||
+            runCatching { apiClient.syncPasswordKey() }.getOrDefault(false)
+        if (!keyCached) {
+            runCatching { apiClient.launcherSync() }
+        }
+
+        val keystoreResponse = runCatching { apiClient.createAndroidKeystore() }.getOrNull()
+        val nonce = deviceFingerprint.challengeNonce
+        val attestHeader = if (nonce.isNotBlank()) {
+            runCatching { apiClient.buildAttestHeader(nonce) }.getOrNull()
+        } else {
+            null
+        }
+        val aac = runCatching { apiClient.fetchCaaAccessContext() }.getOrDefault("")
+        val logProfiles = if (aac.isNotBlank()) {
+            runCatching { apiClient.logProfilesAts() }.getOrNull()
+        } else {
+            null
+        }
+        val badge = if (aac.isNotBlank()) {
+            runCatching { apiClient.badgeFetch() }.getOrNull()
+        } else {
+            null
+        }
+        val homepage = if (aac.isNotBlank()) {
+            runCatching { apiClient.loginHomepage(username) }.getOrNull()
+        } else {
+            null
+        }
+        val oauth = if (aac.isNotBlank()) {
+            runCatching { apiClient.caaOauthTokenFetch(username) }.getOrNull()
+        } else {
+            null
+        }
+        val logProfilesCode = logProfiles?.code() ?: 0
+        val badgeCode = badge?.code() ?: 0
+        val homepageCode = homepage?.code() ?: 0
+        val oauthCode = oauth?.code() ?: 0
+        val homeOk = username.isBlank() || homepage?.isSuccessful == true
+        val oauthOk = username.isBlank() || oauth?.isSuccessful == true
+        val ok = oxygenResponse?.isSuccessful == true && keyReady &&
+            attestHeader != null && aac.isNotBlank() &&
+            logProfiles?.isSuccessful == true && badge?.isSuccessful == true &&
+            homeOk && oauthOk
+        LoggingInterceptor.logInfo(
+            "ATTEST",
+            "prelogin_check result=${if (ok) "ready" else "failed"} " +
+                "oxygen_http=$oxygenCode key_ready=$keyReady " +
+                "key_cached=$keyCached " +
+                "create_ks_http=${keystoreResponse?.code() ?: 0} " +
+                "attest_header=${attestHeader != null} aac=${aac.isNotBlank()} " +
+                "log_profiles_http=$logProfilesCode badge_http=$badgeCode " +
+                "login_homepage_http=$homepageCode oauth_http=$oauthCode"
+        )
+        return ok
+    }
+
+    // ---------------------------------------------------------------- attestation
+
+    suspend fun prepareAttestation(
+        observer: LoginObserver = NoopLoginObserver
+    ): Boolean {
+        observer.log(TerminalLevel.INFO, "preparing ZCA v1 AKA proof")
+        val zcaV1 = runCatching { zcaAttestationManager.ensureZcaV1Header() }.getOrDefault(false)
+        if (!zcaV1) {
+            observer.log(TerminalLevel.ERROR, "ZCA v1 AKA proof unavailable")
+            return false
+        }
+        observer.log(TerminalLevel.GOOD, "ZCA v1 AKA proof ready")
+
+        observer.log(TerminalLevel.INFO, "registering USDID identity")
+        val usdid = runCatching { usdidRegistrationManager.ensureRegistered() }.getOrNull()
+        if (usdid == null || !usdid.success) {
+            observer.log(
+                TerminalLevel.ERROR,
+                "USDID registration failed: ${usdid?.summary ?: "exception"}"
+            )
+            return false
+        }
+        observer.log(TerminalLevel.GOOD, "USDID identity registered")
+
+        observer.log(TerminalLevel.INFO, "fetching ZCA v2 receipt")
+        val zcaV2 = runCatching { zcaAttestationManager.ensureZca2Receipt() }.getOrDefault(false)
+        if (!zcaV2) {
+            observer.log(TerminalLevel.ERROR, "ZCA v2 receipt unavailable")
+            return false
+        }
+        observer.log(TerminalLevel.GOOD, "ZCA v2 receipt ready")
+        return true
+    }
+
     // ---------------------------------------------------------------- profile
+
+    private data class ProfileCall<T>(
+        val response: Response<T>?,
+        val status: String
+    )
+
+    private suspend fun <T> profileCall(
+        label: String,
+        observer: LoginObserver,
+        call: suspend () -> Response<T>
+    ): ProfileCall<T> {
+        val result = runCatching { call() }
+        val response = result.getOrNull()
+        val status = when {
+            result.isFailure ->
+                "error ${result.exceptionOrNull()?.javaClass?.simpleName ?: "unknown"}"
+            response == null -> "no response"
+            else -> "HTTP ${response.code()}"
+        }
+        if (response?.isSuccessful != true) {
+            observer.log(TerminalLevel.WARN, "$label $status")
+        }
+        LoggingInterceptor.logInfo("PROFILE", "$label $status")
+        return ProfileCall(response, status)
+    }
 
     suspend fun fetchProfile(
         observer: LoginObserver = NoopLoginObserver
     ): OwnProfileData {
         val steps = executedSteps.toMutableList()
 
-        // ── 5. PROFILE ──────────────────────────────────────────────
-        observer.step(LoginStep.PROFILE, StepStatus.RUNNING, "resolving account")
+        observer.step(LoginStep.PROFILE, StepStatus.RUNNING, "loading account")
         observer.log(TerminalLevel.INFO, "GET /api/v1/multiple_accounts/get_account_family/")
-
-        val family = runCatching { apiClient.getAccountFamily() }.getOrNull()?.body()
+        val familyCall = profileCall("account_family", observer) { apiClient.getAccountFamily() }
+        val family = familyCall.response?.body()
         val account = family?.current_account
             ?: family?.main_accounts?.firstOrNull()
             ?: family?.child_accounts?.firstOrNull()
-
-        var userId = account?.user_id
+        val rawUserId = account?.user_id
             ?: account?.pk
             ?: deviceFingerprint.selfUserId.ifBlank { deviceFingerprint.dsUserId }
-
-        if (userId.isBlank()) {
-            observer.step(LoginStep.PROFILE, StepStatus.FAILED, "user id unresolved")
-            throw AuthFailedException("Could not resolve your user id — session may be partial")
+        if (rawUserId.isBlank()) {
+            observer.step(LoginStep.PROFILE, StepStatus.FAILED, "account unresolved")
+            throw AuthFailedException("Could not resolve your account id.")
+        }
+        val userId = runCatching {
+            ProfileEndpointPaths.requireNumericUserId(rawUserId)
+        }.getOrElse {
+            observer.step(LoginStep.PROFILE, StepStatus.FAILED, "account id is not numeric")
+            throw AuthFailedException("Could not resolve your account id.")
         }
         deviceFingerprint.selfUserId = userId
         account?.username?.takeIf { it.isNotBlank() }?.let { deviceFingerprint.selfUsername = it }
         val avatarFallback = account?.profile_pic_url.orEmpty()
-        steps += "5. account_family (pk=$userId)"
+        steps += "P1. account_family (${familyCall.status})"
+        delay(120)
 
-        delay(200)
-        observer.log(TerminalLevel.INFO, "GET /api/v1/users/$userId/info/")
-        val info = runCatching { apiClient.getUserInfo(userId) }.getOrNull()
-        val detail: ProfileUserDetail? = info?.body()?.user
-        val resolvedUsername = detail?.username?.takeIf { it.isNotBlank() }
-            ?: deviceFingerprint.selfUsername
-        deviceFingerprint.selfUsername = resolvedUsername
-        steps += "6. users/$userId/info (HTTP ${info?.code() ?: 0})"
+        observer.log(TerminalLevel.INFO, "GET /api/v1/users/{id}/info/")
+        val infoCall = profileCall("users/{id}/info", observer) { apiClient.getUserInfo(userId) }
+        var detail: ProfileUserDetail? = infoCall.response?.body()?.user
+        steps += "P2. users/{id}/info (${infoCall.status})"
+        delay(100)
 
-        observer.log(
-            if (info?.isSuccessful == true) TerminalLevel.GOOD else TerminalLevel.WARN,
-            "@$resolvedUsername · ${detail?.follower_count ?: 0} followers"
-        )
-        observer.step(LoginStep.PROFILE, StepStatus.DONE, "@$resolvedUsername")
-        delay(200)
+        val streamCall = profileCall("users/{id}/info_stream", observer) {
+            apiClient.postUserInfoStream(userId)
+        }
+        val streamUser = extractUser(apiClient.readRaw(streamCall.response))
+        if (detail == null) {
+            detail = streamUser
+        } else if (streamUser != null) {
+            detail = detail.copy(
+                biography = detail.biography?.takeIf { it.isNotBlank() } ?: streamUser.biography,
+                bio_links = detail.bio_links?.takeIf { it.isNotEmpty() } ?: streamUser.bio_links,
+                external_url = detail.external_url?.takeIf { it.isNotBlank() } ?: streamUser.external_url,
+                hd_profile_pic_url_info = detail.hd_profile_pic_url_info ?: streamUser.hd_profile_pic_url_info
+            )
+        }
+        steps += "P3. users/{id}/info_stream (${streamCall.status})"
+        delay(100)
 
-        // ── 6. MEDIA ────────────────────────────────────────────────
+        val highlightsCall = profileCall("highlights_tray", observer) {
+            apiClient.getHighlightsTray(userId)
+        }
+        val highlights: List<HighlightReelItem> = highlightsCall.response?.body()?.tray.orEmpty()
+        steps += "P4. highlights_tray (${highlightsCall.status}, ${highlights.size})"
+        delay(100)
+
+        // v460 only proves /api/v1/text_feed/ig_text_post_app_new_activity_feed_count/
+        // (a fixed Threads activity-count action), not a per-user profile text-post count.
+        // Keep this N/A instead of calling a fabricated route or reporting a false zero.
+        steps += "P5. text_feed N/A (no verified profile endpoint)"
+        LoggingInterceptor.logInfo("PROFILE", "text_feed N/A (no verified profile endpoint)")
+
         observer.step(LoginStep.MEDIA, StepStatus.RUNNING, "loading posts")
-        observer.log(TerminalLevel.INFO, "GET /api/v1/feed/user/$userId/")
+        observer.log(TerminalLevel.INFO, "GET /api/v1/feed/user/{id}/")
+        val feedCall = profileCall("feed/user", observer) { apiClient.getUserFeed(userId) }
+        val posts: List<MediaFeedItem> = feedCall.response?.body()?.items.orEmpty()
+        steps += "P6. feed/user (${feedCall.status}, ${posts.size} posts)"
 
-        val feed = runCatching { apiClient.getUserFeed(userId) }.getOrNull()
-        val posts: List<MediaFeedItem> = feed?.body()?.items.orEmpty()
-        steps += "7. feed/user (HTTP ${feed?.code() ?: 0}, ${posts.size} posts)"
-
-        delay(180)
-        observer.log(TerminalLevel.INFO, "GET /api/v1/highlights/$userId/highlights_tray/")
-        val highlightsResp = runCatching { apiClient.getHighlightsTray(userId) }.getOrNull()
-        val highlights: List<HighlightReelItem> = highlightsResp?.body()?.tray.orEmpty()
-        steps += "8. highlights_tray (HTTP ${highlightsResp?.code() ?: 0}, ${highlights.size})"
-
-        val b64 = deviceFingerprint.selfUserIdB64
-        val textFeed = runCatching { apiClient.getTextFeed(b64) }.getOrNull()
-        val textFeedCount = textFeed?.body()?.count ?: 0
-
+        val finalUsername = detail?.username?.takeIf { it.isNotBlank() }
+            ?: deviceFingerprint.selfUsername
+        deviceFingerprint.selfUsername = finalUsername
         observer.log(
             TerminalLevel.GOOD,
-            "${posts.size} posts · ${highlights.size} highlights · $textFeedCount text posts"
+            "${posts.size} posts · ${highlights.size} highlights · text N/A"
         )
+        LoggingInterceptor.logInfo(
+            "PROFILE",
+            "profile loaded posts=${posts.size} highlights=${highlights.size} text=N/A"
+        )
+        observer.step(LoginStep.PROFILE, StepStatus.DONE, "profile loaded")
         observer.step(
             LoginStep.MEDIA, StepStatus.DONE,
             "${posts.size} posts · ${highlights.size} highlights"
@@ -254,8 +589,7 @@ class BloksLoginOrchestrator(
 
         return OwnProfileData(
             userId = userId,
-            userIdB64 = b64,
-            username = resolvedUsername,
+            username = finalUsername,
             fullName = detail?.full_name.orEmpty(),
             biography = detail?.biography.orEmpty(),
             avatarUrl = detail?.bestAvatarUrl?.takeIf { it.isNotBlank() } ?: avatarFallback,
@@ -271,70 +605,18 @@ class BloksLoginOrchestrator(
             bioLinks = detail?.bio_links.orEmpty(),
             highlights = highlights,
             posts = posts,
-            textFeedCount = textFeedCount,
+            textFeedCount = null,
             executedFlowName = "Password login → profile",
             executedSteps = steps
         )
     }
 
-    // ---------------------------------------------------------------- helpers
-
-    private fun readRawResponse(resp: Response<ResponseBody>?): String {
-        if (resp == null) return ""
-        return try {
-            resp.body()?.string() ?: resp.errorBody()?.string() ?: ""
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun extractLoggedInUser(raw: String): Pair<String, String>? {
+    private fun extractUser(raw: String): ProfileUserDetail? {
         if (raw.isBlank()) return null
         return runCatching {
-            val obj = json.parseToJsonElement(raw).jsonObject
-            val user = obj["logged_in_user"]?.jsonObject ?: return@runCatching null
-            val pk = user["pk"]?.jsonPrimitive?.content
-                ?: user["pk_id"]?.jsonPrimitive?.content
-                ?: return@runCatching null
-            val name = user["username"]?.jsonPrimitive?.content ?: ""
-            if (pk.isBlank()) null else (pk to name)
+            val obj = json.parseToJsonElement(raw) as? JsonObject ?: return@runCatching null
+            val user = obj["user"] as? JsonObject ?: return@runCatching null
+            json.decodeFromJsonElement(ProfileUserDetail.serializer(), user)
         }.getOrNull()
-    }
-
-    private fun extractTwoFactorIdentifier(raw: String): String? {
-        if (raw.isBlank()) return null
-        return runCatching {
-            val obj = json.parseToJsonElement(raw).jsonObject
-            if (obj["two_factor_required"]?.jsonPrimitive?.content != "true" &&
-                obj["two_factor_info"] == null
-            ) return@runCatching null
-            obj["two_factor_info"]?.jsonObject
-                ?.get("two_factor_identifier")?.jsonPrimitive?.content
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun describeFailure(code: Int, raw: String): String {
-        val lower = raw.lowercase()
-        return when {
-            lower.contains("needs_upgrade") ->
-                "Instagram requires a newer client build for this account/network. " +
-                        "Client presents ${Constants.IG_VERSION} (${Constants.IG_VERSION_CODE})."
-
-            lower.contains("bad_password") || lower.contains("incorrect password") ->
-                "Incorrect password — or this device is not yet trusted for password auth."
-
-            lower.contains("invalid_user") ->
-                "That username doesn't exist, or Instagram is silently blocking this network."
-
-            lower.contains("challenge_required") ->
-                "Instagram wants to verify this login. Approve it in the official app, then retry."
-
-            lower.contains("please wait a few minutes") || code == 429 ->
-                "Rate limited. Wait several minutes before trying again — do not repeat."
-
-            code == 400 -> "Instagram rejected the request: ${raw.take(200)}"
-            code == 401 || code == 403 -> "Instagram refused the login (HTTP $code)."
-            else -> "Login failed (HTTP $code): ${raw.take(200)}"
-        }
     }
 }

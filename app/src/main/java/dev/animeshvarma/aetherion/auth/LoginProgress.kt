@@ -2,9 +2,9 @@ package dev.animeshvarma.aetherion.auth
 
 /** The six stages the login pipeline walks through, in order. */
 enum class LoginStep(val title: String, val caption: String) {
-    DEVICE("Register device", "launcher/sync · password encryption key"),
+    DEVICE("Bootstrap device", "qe/sync · password encryption key"),
     ATTEST("Sign attestation", "create_android_keystore · ECDSA nonce"),
-    SUBMIT("Submit credentials", "accounts/login · #PWD_INSTAGRAM:4"),
+    SUBMIT("Submit credentials", "Bloks CAA login · #PWD_INSTAGRAM:4"),
     SESSION("Verify session", "accounts/current_user"),
     PROFILE("Fetch profile", "multiple_accounts · users/{id}/info"),
     MEDIA("Fetch media", "feed/user · highlights_tray")

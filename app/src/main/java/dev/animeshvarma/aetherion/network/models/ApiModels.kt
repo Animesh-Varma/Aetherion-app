@@ -161,13 +161,6 @@ data class HighlightCoverMedia(
     val full_image_version: ImageCandidate? = null
 )
 
-// ---- Text Feed (Step A18 / B8) ----
-@Serializable
-data class TextFeedResponse(
-    val count: Int? = null,
-    val status: String? = null
-)
-
 // ---- User Media Posts Grid ----
 @Serializable
 data class UserFeedResponse(
@@ -239,7 +232,6 @@ data class ReelTrayEntry(
 // ---- Aggregated Domain Model for Profile UI ----
 data class OwnProfileData(
     val userId: String,
-    val userIdB64: String,
     val username: String,
     val fullName: String,
     val biography: String,
@@ -256,7 +248,8 @@ data class OwnProfileData(
     val bioLinks: List<BioLinkItem>,
     val highlights: List<HighlightReelItem>,
     val posts: List<MediaFeedItem>,
-    val textFeedCount: Int,
+    /** Null when no verified profile text-post endpoint is supported. */
+    val textFeedCount: Int?,
     val executedFlowName: String,
     val executedSteps: List<String>
 )

@@ -1,10 +1,12 @@
 package dev.animeshvarma.aetherion
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.animeshvarma.aetherion.auth.LoginObserver
 import dev.animeshvarma.aetherion.auth.LoginStep
 import dev.animeshvarma.aetherion.auth.NoopLoginObserver
@@ -15,7 +17,9 @@ import dev.animeshvarma.aetherion.auth.TerminalLine
 import dev.animeshvarma.aetherion.bloks.BloksLoginOrchestrator
 import dev.animeshvarma.aetherion.bloks.LoginResult
 import dev.animeshvarma.aetherion.bloks.TwoFactorRequiredException
+import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.network.models.OwnProfileData
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
 import dev.animeshvarma.aetherion.util.DemoMode
@@ -51,6 +55,7 @@ private fun freshSteps(): List<StepUi> = LoginStep.entries.map { StepUi(it) }
 class MainViewModel @Inject constructor(
     private val orchestrator: BloksLoginOrchestrator,
     private val apiClient: InstagramApiClient,
+    @ApplicationContext private val appContext: Context,
     val deviceFingerprint: DeviceFingerprint
 ) : ViewModel(), LoginObserver {
 
@@ -139,13 +144,14 @@ class MainViewModel @Inject constructor(
 
             } catch (e: TwoFactorRequiredException) {
                 failActive("2FA required")
-                log(TerminalLevel.ERROR, "two-factor is enabled on this account")
-                log(TerminalLevel.WARN, "this build supports accounts without 2FA only")
+                log(TerminalLevel.ERROR, "two-factor verification is required")
+                log(TerminalLevel.WARN, "this build cannot complete a 2FA challenge")
                 _state.value = LoginUiState.Error(
-                    "That account has 2FA enabled. Turn it off, or use an account without it."
+                    "Two-factor verification is required for this account. It is not supported in this build."
                 )
             } catch (e: Throwable) {
-                val message = e.message ?: "Login failed"
+                val message = dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
+                    .redact(e.message ?: "Login failed")
                 failActive(message.take(40))
                 log(TerminalLevel.ERROR, message)
                 _state.value = LoginUiState.Error(message)
@@ -203,6 +209,7 @@ class MainViewModel @Inject constructor(
 
     fun logout() {
         deviceFingerprint.clearSession()
+        LegacyWebSessionCleanup.clearAll(appContext)
         imageCache.clear()
         activeStep = null
         _steps.value = freshSteps()
@@ -225,4 +232,5 @@ class MainViewModel @Inject constructor(
             )
         )
     }
+
 }

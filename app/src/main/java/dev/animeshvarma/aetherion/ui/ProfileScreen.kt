@@ -364,10 +364,17 @@ private fun InstagramMaterial3ProfileContent(
                                 )
                             }
                         )
-                        if (profile.textFeedCount > 0) {
+                        val textFeedCount = profile.textFeedCount
+                        if (textFeedCount == null || textFeedCount > 0) {
                             AssistChip(
                                 onClick = {},
-                                label = { Text("Threads: ${profile.textFeedCount}", fontSize = 11.sp) }
+                                label = {
+                                    Text(
+                                        if (textFeedCount == null) "Threads: N/A"
+                                        else "Threads: $textFeedCount",
+                                        fontSize = 11.sp
+                                    )
+                                }
                             )
                         }
                         AssistChip(

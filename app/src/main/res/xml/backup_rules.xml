@@ -6,8 +6,11 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="sharedpref" path="aetherion_web_session.xml" />
+    <exclude domain="sharedpref" path="aetherion_mobileconfig.xml" />
+    <exclude domain="sharedpref" path="aetherion_dynamic_secrets.xml" />
+    <exclude domain="sharedpref" path="aetherion_zca.xml" />
+    <exclude domain="sharedpref" path="aetherion_usdid.xml" />
+    <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
+    <exclude domain="root" path="app_webview/" />
 </full-backup-content>

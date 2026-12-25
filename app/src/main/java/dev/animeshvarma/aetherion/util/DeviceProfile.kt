@@ -87,9 +87,21 @@ class DeviceProfile(private val context: Context) {
             val manufacturer = Build.MANUFACTURER.orEmpty().ifBlank { "Google" }
             val model = Build.MODEL.orEmpty().ifBlank { "Pixel 9" }
             val device = Build.DEVICE.orEmpty().ifBlank { "tokay" }
-            val board = Build.BOARD.ifBlank { Build.HARDWARE.orEmpty() }.ifBlank { "tokay" }
-            return "Instagram $igVersionName Android " +
-                    "($sdk/$release; $dpi; $res; $manufacturer; $model; $device; $board; $locale; $igVersionCode)"
+            // Captured v460 UA uses the hardware/platform token (mt6785), not ro.product.board.
+            val board = Build.HARDWARE.ifBlank { Build.BOARD }.ifBlank { "tokay" }
+            return formatUserAgent(
+                versionName = igVersionName,
+                sdk = sdk,
+                release = release,
+                dpi = dpi,
+                resolution = res,
+                manufacturer = manufacturer,
+                model = model,
+                device = device,
+                board = board,
+                locale = locale,
+                uaBuild = Constants.IG_UA_BUILD
+            )
         }
 
     fun batteryLevel(): Int {
@@ -118,6 +130,21 @@ class DeviceProfile(private val context: Context) {
     }
 
     companion object {
+        internal fun formatUserAgent(
+            versionName: String,
+            sdk: Int,
+            release: String,
+            dpi: String,
+            resolution: String,
+            manufacturer: String,
+            model: String,
+            device: String,
+            board: String,
+            locale: String,
+            uaBuild: String
+        ): String = "Instagram $versionName Android " +
+            "($sdk/$release; $dpi; $resolution; $manufacturer; $model; $device; $board; $locale; $uaBuild)"
+
         private val COUNTRY_CODES = mapOf(
             "US" to 1, "CA" to 1, "IN" to 91, "GB" to 44, "AU" to 61, "DE" to 49,
             "FR" to 33, "IT" to 39, "ES" to 34, "NL" to 31, "BE" to 32, "BR" to 55,

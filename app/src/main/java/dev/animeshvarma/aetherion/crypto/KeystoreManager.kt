@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -17,10 +18,6 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 class KeystoreManager(
     private val context: Context,
@@ -38,22 +35,54 @@ class KeystoreManager(
     companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "ig_attestation_key"
+
+        internal fun buildAttestParamsJson(
+            challengeNonce: String,
+            signedNonceB64: String,
+            keyHash: String
+        ): String {
+            require(challengeNonce.isNotBlank()) { "challengeNonce must not be blank" }
+            require(signedNonceB64.isNotBlank()) { "signedNonceB64 must not be blank" }
+            require(keyHash.isNotBlank()) { "keyHash must not be blank" }
+            return buildJsonObject {
+                put(
+                    "attestation",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("version", 2)
+                                put("type", "keystore")
+                                put("errors", buildJsonArray { add(JsonPrimitive(0)) })
+                                put("challenge_nonce", challengeNonce)
+                                put("signed_nonce", signedNonceB64)
+                                put("key_hash", keyHash)
+                            }
+                        )
+                    }
+                )
+            }.toString()
+        }
     }
 
     init {
-        ensureKeyExists(null)
-        deviceFingerprint.keyHash = getKeyHash()
+        val previousHash = deviceFingerprint.keyHash
+        ensureKeyExists()
+        val currentHash = getKeyHash()
+        dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor.logInfo(
+            "ATTEST",
+            "keystore ready prev_key_hash_match = ${previousHash.isBlank() || previousHash == currentHash}"
+        )
     }
 
-    private fun ensureKeyExists(challengeBytes: ByteArray?) {
+    private fun ensureKeyExists() {
         try {
-            if (keystore != null && (!keystore.containsAlias(KEY_ALIAS) || challengeBytes != null)) {
-                generateHardwareKeyPair(challengeBytes)
+            if (keystore != null && !keystore.containsAlias(KEY_ALIAS)) {
+                generateHardwareKeyPair()
             }
         } catch (_: Exception) {
             try {
                 if (keystore != null && !keystore.containsAlias(KEY_ALIAS)) {
-                    generateHardwareKeyPair(null)
+                    generateHardwareKeyPair()
                 }
             } catch (_: Exception) {
                 if (fallbackKeyPair == null) generateSoftwareFallbackKeyPair()
@@ -61,7 +90,7 @@ class KeystoreManager(
         }
     }
 
-    private fun generateHardwareKeyPair(challengeBytes: ByteArray?) {
+    private fun generateHardwareKeyPair() {
         val keyPairGenerator = KeyPairGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE
         )
@@ -73,10 +102,6 @@ class KeystoreManager(
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setUserAuthenticationRequired(false)
-
-        if (challengeBytes != null && challengeBytes.isNotEmpty()) {
-            builder.setAttestationChallenge(challengeBytes)
-        }
 
         keyPairGenerator.initialize(builder.build())
         keyPairGenerator.generateKeyPair()
@@ -156,29 +181,16 @@ class KeystoreManager(
     /**
      * Produces genuine x-ig-attest-params matching Instagram Android's wire schema:
      * {"attestation": [{"version": 2, "type": "keystore", "errors": [0], "challenge_nonce": "...", "signed_nonce": "...", "key_hash": "..."}]}
+     *
+     * Uses the existing stable AndroidKeyStore key (never regenerated per login), so
+     * key_hash matches the create_android_keystore request and challenge_nonce matches its response.
      */
     fun buildAttestParamsHeader(challengeNonce: String): String {
-        val nonceToSign = challengeNonce.ifBlank { DeviceFingerprint.randomHex(32) }
-        val sigBytes = signData(nonceToSign.toByteArray(Charsets.UTF_8))
-        val sigB64 = Base64.encodeToString(sigBytes, Base64.NO_WRAP)
-
-        return buildJsonObject {
-            put(
-                "attestation",
-                buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("version", 2)
-                            put("type", "keystore")
-                            put("errors", buildJsonArray { add(JsonPrimitive(0)) })
-                            put("challenge_nonce", nonceToSign)
-                            put("signed_nonce", sigB64)
-                            put("key_hash", getKeyHash())
-                        }
-                    )
-                }
-            )
-        }.toString()
+        require(challengeNonce.isNotBlank()) { "challengeNonce must not be blank" }
+        val sigBytes = signData(challengeNonce.toByteArray(Charsets.UTF_8))
+        // Server wire format uses URL-safe base64 with padding for the ECDSA DER signature.
+        val sigB64 = Base64.encodeToString(sigBytes, Base64.URL_SAFE or Base64.NO_WRAP)
+        return buildAttestParamsJson(challengeNonce, sigB64, getKeyHash())
     }
 
     private fun padLeft(bytes: ByteArray, size: Int): ByteArray {
@@ -196,8 +208,4 @@ class KeystoreManager(
         return bytes
     }
 
-    fun regenerateWithChallenge(challengeNonce: String) {
-        if (challengeNonce.isBlank()) return
-        runCatching { ensureKeyExists(challengeNonce.toByteArray(Charsets.UTF_8)) }
-    }
 }

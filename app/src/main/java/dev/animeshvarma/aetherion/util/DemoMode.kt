@@ -11,7 +11,6 @@ object DemoMode {
 
     fun profile(): OwnProfileData = OwnProfileData(
         userId = "0",
-        userIdB64 = "MA==",
         username = "demo_account",
         fullName = "Demo Account",
         biography = "Sample data rendered by Aetherion's Material 3 profile screen.\n" +
@@ -29,7 +28,7 @@ object DemoMode {
         bioLinks = emptyList(),
         highlights = emptyList(),
         posts = emptyList(),
-        textFeedCount = 0,
+        textFeedCount = null,
         executedFlowName = "Demo mode — canned data",
         executedSteps = listOf(
             "demo. no network requests issued",

@@ -82,6 +82,11 @@ dependencies {
     implementation(libs.okio)
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
+    // zstd transport for first-party requests (BSD-2-Clause zstd-jni + BSD-3-Clause zstd).
+    // 1.5.7-10 is the newest AAR that builds against this project's compileSdk 35.
+    implementation("com.github.luben:zstd-jni:1.5.7-10@aar")
+    implementation("org.chromium.net:cronet-embedded:143.7445.0")
+    testImplementation("io.airlift:aircompressor:2.0.3")
 
     // Serialization
     implementation(libs.kotlinx.serialization.json)

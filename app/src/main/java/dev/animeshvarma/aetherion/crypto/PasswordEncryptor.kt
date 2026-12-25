@@ -40,9 +40,7 @@ object PasswordEncryptor {
         keyIdHeader?.trim()?.toIntOrNull()?.let { keyId = it; fp?.pwdKeyId = it.toString() }
         pubKeyHeader?.trim()?.takeIf { it.isNotEmpty() }?.let { pubKeyBase64 = it; fp?.pwdPubKey = it }
         if (!keyIdHeader.isNullOrBlank() || !pubKeyHeader.isNullOrBlank()) {
-            LoggingInterceptor.logNetwork(
-                "PWD", "RSA key synced: keyId=$keyId, pubKeyLen=${pubKeyBase64?.length ?: 0}"
-            )
+            LoggingInterceptor.logNetwork("PWD", "password encryption key synced")
         }
     }
 
@@ -101,8 +99,8 @@ object PasswordEncryptor {
             val (modulus, exponent) = parsePkcs1(der)
             KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(modulus, exponent))
         }
-    } catch (e: Exception) {
-        LoggingInterceptor.logNetwork("PWD", "buildRsaPublicKey failed: ${e.message}")
+    } catch (_: Exception) {
+        LoggingInterceptor.logNetwork("PWD", "public key parse failed")
         null
     }
 

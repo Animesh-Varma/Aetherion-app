@@ -5,15 +5,21 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="aetherion_web_session.xml" />
+        <exclude domain="sharedpref" path="aetherion_mobileconfig.xml" />
+        <exclude domain="sharedpref" path="aetherion_dynamic_secrets.xml" />
+        <exclude domain="sharedpref" path="aetherion_zca.xml" />
+        <exclude domain="sharedpref" path="aetherion_usdid.xml" />
+        <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
+        <exclude domain="root" path="app_webview/" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="aetherion_web_session.xml" />
+        <exclude domain="sharedpref" path="aetherion_mobileconfig.xml" />
+        <exclude domain="sharedpref" path="aetherion_dynamic_secrets.xml" />
+        <exclude domain="sharedpref" path="aetherion_zca.xml" />
+        <exclude domain="sharedpref" path="aetherion_usdid.xml" />
+        <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
+        <exclude domain="root" path="app_webview/" />
     </device-transfer>
-    -->
 </data-extraction-rules>

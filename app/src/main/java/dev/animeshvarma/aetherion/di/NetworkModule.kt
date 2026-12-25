@@ -7,7 +7,14 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.animeshvarma.aetherion.crypto.KeystoreManager
+import dev.animeshvarma.aetherion.crypto.UsdidSigner
+import dev.animeshvarma.aetherion.crypto.ZcaAttestationManager
+import dev.animeshvarma.aetherion.network.CronetTransport
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.network.MobileConfigProbeClient
+import dev.animeshvarma.aetherion.network.MobileConfigStore
+import dev.animeshvarma.aetherion.network.UsdidRegistrationManager
+import dev.animeshvarma.aetherion.util.BandwidthTracker
 import dev.animeshvarma.aetherion.util.ConnectionInfo
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
 import dev.animeshvarma.aetherion.util.DeviceProfile
@@ -41,6 +48,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun provideUsdidSigner(@ApplicationContext context: Context): UsdidSigner {
+        return UsdidSigner(
+            context.applicationContext.getSharedPreferences("aetherion_usdid", Context.MODE_PRIVATE)
+        )
+    }
+
+    @Provides
+    @Singleton
     fun provideDeviceProfile(@ApplicationContext context: Context): DeviceProfile {
         return DeviceProfile(context)
     }
@@ -53,18 +68,84 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    fun provideCronetTransport(
+        @ApplicationContext context: Context,
+        deviceProfile: DeviceProfile
+    ): CronetTransport {
+        return CronetTransport(context.applicationContext, deviceProfile.userAgent)
+    }
+
+    @Provides
+    @Singleton
+    fun provideBandwidthTracker(@ApplicationContext context: Context): BandwidthTracker {
+        val prefs = context.getSharedPreferences("aetherion_bandwidth", Context.MODE_PRIVATE)
+        val stored = prefs.getLong(BandwidthTracker.PREF_KEY_LAST_MEASURED, -1L)
+            .takeIf { it >= 0L }
+        return BandwidthTracker(
+            persistedEstimateKbps = stored,
+            onEstimateChanged = { kbps ->
+                prefs.edit().putLong(BandwidthTracker.PREF_KEY_LAST_MEASURED, kbps).apply()
+            }
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideMobileConfigStore(@ApplicationContext context: Context): MobileConfigStore {
+        return MobileConfigStore(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideMobileConfigProbeClient(
+        apiClient: InstagramApiClient,
+        mobileConfigStore: MobileConfigStore
+    ): MobileConfigProbeClient {
+        return MobileConfigProbeClient(apiClient, mobileConfigStore)
+    }
+
+    @Provides
+    @Singleton
+    fun provideZcaAttestationManager(
+        @ApplicationContext context: Context,
+        apiClient: InstagramApiClient,
+        deviceFingerprint: DeviceFingerprint
+    ): ZcaAttestationManager {
+        return ZcaAttestationManager(context, apiClient, deviceFingerprint)
+    }
+
+    @Provides
+    @Singleton
+    fun provideUsdidRegistrationManager(
+        @ApplicationContext context: Context,
+        apiClient: InstagramApiClient,
+        usdidSigner: UsdidSigner
+    ): UsdidRegistrationManager {
+        return UsdidRegistrationManager(context, apiClient, usdidSigner)
+    }
+
+    @Provides
+    @Singleton
     fun provideApiClient(
         deviceFingerprint: DeviceFingerprint,
         deviceProfile: DeviceProfile,
         connectionInfo: ConnectionInfo,
+        bandwidthTracker: BandwidthTracker,
+        cronetTransport: CronetTransport,
         keystoreManager: KeystoreManager,
+        usdidSigner: UsdidSigner,
+        mobileConfigStore: MobileConfigStore,
         scope: CoroutineScope
     ): InstagramApiClient {
         return InstagramApiClient(
             deviceFingerprint = deviceFingerprint,
             deviceProfile = deviceProfile,
             connectionInfo = connectionInfo,
+            bandwidthTracker = bandwidthTracker,
+            cronetTransport = cronetTransport,
             keystoreManager = keystoreManager,
+            usdidSigner = usdidSigner,
+            mobileConfigStore = mobileConfigStore,
             scope = scope
         )
     }

@@ -1,7 +1,84 @@
 package dev.animeshvarma.aetherion
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Bundle
 import dagger.hilt.android.HiltAndroidApp
+import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
+import dev.animeshvarma.aetherion.network.CronetTransport
+import dev.animeshvarma.aetherion.network.InstagramApiClient
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
 
 @HiltAndroidApp
-class AetherionApplication : Application()
+class AetherionApplication : Application() {
+
+    @Inject
+    lateinit var apiClient: InstagramApiClient
+
+    @Inject
+    lateinit var cronetTransport: CronetTransport
+
+    private val startedActivities = AtomicInteger(0)
+    private val initialForegroundSeeded = AtomicBoolean(false)
+    private val lastNetwork = AtomicReference<Network?>()
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            val previous = lastNetwork.getAndSet(network)
+            if (previous != null && previous != network && ::apiClient.isInitialized) {
+                apiClient.onNetworkChanged()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        LegacyWebSessionCleanup.clearAll(this)
+
+        // Seed the direct-flow session state before any Activity/ViewModel request runs.
+        if (::apiClient.isInitialized) {
+            apiClient.onInitialNetworkBinding()
+            apiClient.onAppForeground()
+            initialForegroundSeeded.set(true)
+        }
+
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (startedActivities.incrementAndGet() == 1) {
+                    if (initialForegroundSeeded.compareAndSet(true, false)) return
+                    if (::apiClient.isInitialized) apiClient.onAppForeground()
+                }
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                if (startedActivities.decrementAndGet() == 0 && ::apiClient.isInitialized) {
+                    apiClient.onAppBackground()
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+
+        val connectivityManager =
+            getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        lastNetwork.set(connectivityManager?.activeNetwork)
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
+    }
+
+    override fun onTerminate() {
+        super.onTerminate()
+        if (::cronetTransport.isInitialized) {
+            cronetTransport.close()
+        }
+    }
+}
