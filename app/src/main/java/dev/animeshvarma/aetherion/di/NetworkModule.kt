@@ -11,7 +11,10 @@ import dev.animeshvarma.aetherion.crypto.UsdidSigner
 import dev.animeshvarma.aetherion.crypto.ZcaAttestationManager
 import dev.animeshvarma.aetherion.network.CronetTransport
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.network.InstagramNormalTrafficApi
 import dev.animeshvarma.aetherion.network.MobileConfigProbeClient
+import dev.animeshvarma.aetherion.network.NormalTrafficRunner
+import dev.animeshvarma.aetherion.network.SessionWarmUp
 import dev.animeshvarma.aetherion.network.MobileConfigStore
 import dev.animeshvarma.aetherion.network.UsdidRegistrationManager
 import dev.animeshvarma.aetherion.util.BandwidthTracker
@@ -147,6 +150,35 @@ object NetworkModule {
             usdidSigner = usdidSigner,
             mobileConfigStore = mobileConfigStore,
             scope = scope
+        )
+    }
+
+    @Provides
+    @Singleton
+    fun provideSessionWarmUp(
+        apiClient: InstagramApiClient,
+        deviceFingerprint: DeviceFingerprint,
+        deviceProfile: DeviceProfile,
+        scope: CoroutineScope
+    ): SessionWarmUp {
+        val normalApi = InstagramNormalTrafficApi(apiClient, deviceFingerprint)
+        return SessionWarmUp(
+            hasActiveSession = { deviceFingerprint.hasActiveSession() },
+            appScope = scope,
+            runnerFactory = {
+                NormalTrafficRunner(
+                    api = normalApi,
+                    deviceIdProvider = { deviceFingerprint.deviceId },
+                    phoneIdProvider = { deviceFingerprint.phoneId },
+                    selfUserIdProvider = { deviceFingerprint.selfUserId },
+                    timezoneOffsetSecondsProvider = { deviceProfile.timeZoneOffsetSeconds },
+                    timezoneNameProvider = { deviceProfile.timeZoneName },
+                    batteryLevelProvider = { deviceProfile.batteryLevel() },
+                    isChargingProvider = { deviceProfile.isCharging() },
+                    isDarkModeProvider = { deviceProfile.isDarkMode() },
+                    hasCameraPermissionProvider = { deviceProfile.hasCameraPermission() }
+                )
+            }
         )
     }
 }

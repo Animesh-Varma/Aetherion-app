@@ -93,6 +93,42 @@ class SignatureInterceptorPolicyTest {
     }
 
     @Test
+    fun warmUpClientEndpointsMatchCapturedScreens() {
+        assertEquals(
+            Constants.DIRECT_INBOX_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor("/api/v1/feed/get_latest_reel_media/")
+        )
+        assertEquals(
+            "unknown",
+            SignatureInterceptor.clientEndpointFor("/api/v1/feed/reels_tray/")
+        )
+        assertEquals(
+            "unknown",
+            SignatureInterceptor.clientEndpointFor("/api/v1/feed/timeline/")
+        )
+        assertEquals(
+            Constants.FEED_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor("/api/v1/direct_v2/icebreakers/get/")
+        )
+        assertEquals(
+            Constants.FEED_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor(
+                "/api/v1/direct_v2/async_get_pending_requests_preview/"
+            )
+        )
+        assertEquals(
+            Constants.FEED_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor("/api/v1/news/inbox/")
+        )
+    }
+
+    @Test
+    fun graphqlRequestsNeverCarryWwwClaim() {
+        org.junit.Assert.assertFalse(SignatureInterceptor.shouldSendWwwClaim(isGraphQl = true))
+        org.junit.Assert.assertTrue(SignatureInterceptor.shouldSendWwwClaim(isGraphQl = false))
+    }
+
+    @Test
     fun restFormContentTypeGetsCharsetWhileGraphqlStaysBare() {
         val bare = "application/x-www-form-urlencoded"
         assertEquals(

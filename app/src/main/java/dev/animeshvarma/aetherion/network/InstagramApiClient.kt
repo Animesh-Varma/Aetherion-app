@@ -13,6 +13,7 @@ import dev.animeshvarma.aetherion.network.models.HighlightsTrayResponse
 import dev.animeshvarma.aetherion.network.models.ReelsTrayResponse
 import dev.animeshvarma.aetherion.network.models.UserFeedResponse
 import dev.animeshvarma.aetherion.network.models.UserProfileResponse
+import dev.animeshvarma.aetherion.notes.NotesApi
 import dev.animeshvarma.aetherion.util.BandwidthTracker
 import dev.animeshvarma.aetherion.util.ConnectionInfo
 import dev.animeshvarma.aetherion.util.Constants
@@ -565,6 +566,38 @@ class InstagramApiClient(
         return api.postGraphQlRaw(endpoint, headers, fields)
     }
 
+    /**
+     * Post-session Notes GraphQL call. Auth/attestation/device headers remain owned by
+     * SignatureInterceptor and Cronet; this helper supplies only the captured Notes envelope
+     * headers (including the per-screen x-ig-client-endpoint and never x-ig-www-claim).
+     */
+    suspend fun postNotesGraphQl(
+        friendlyName: String,
+        rootField: String,
+        docId: String,
+        variablesJson: String,
+        clientEndpoint: String? = null,
+        endpoint: String = Constants.GRAPHQL_WWW_URL
+    ): Response<ResponseBody> {
+        val headers = NotesApi.Form.headers(
+            friendlyName = friendlyName,
+            rootField = rootField,
+            docId = docId,
+            clientEndpoint = clientEndpoint
+        )
+        return api.postNotesGraphQlRaw(
+            url = endpoint,
+            extraHeaders = headers,
+            method = NotesApi.Form.METHOD,
+            format = NotesApi.Form.FORMAT,
+            serverTimestamps = NotesApi.Form.SERVER_TIMESTAMPS,
+            locale = NotesApi.Form.LOCALE,
+            friendlyName = friendlyName,
+            docId = docId,
+            variables = variablesJson
+        )
+    }
+
     // ================================================================
     // Read-only post-session endpoints
     // ================================================================
@@ -589,6 +622,67 @@ class InstagramApiClient(
         api.getUserFeed(ProfileEndpointPaths.requireNumericUserId(userId))
 
     suspend fun postReelsTray(): Response<ReelsTrayResponse> = api.postReelsTray(deviceFingerprint.deviceId)
+
+    // ---- Normal read-only warm-up traffic ----
+    suspend fun postWarmUpReelsTray(
+        reason: String,
+        timezoneOffset: String,
+        traySessionId: String,
+        requestId: String,
+        uuid: String,
+        pageSize: String
+    ): Response<ResponseBody> = api.postReelsTrayWarmUp(
+        reason = reason,
+        timezoneOffset = timezoneOffset,
+        traySessionId = traySessionId,
+        requestId = requestId,
+        uuid = uuid,
+        pageSize = pageSize
+    )
+
+    suspend fun postWarmUpFeedTimeline(fields: Map<String, String>): Response<ResponseBody> =
+        api.postFeedTimelineWarmUp(
+            hasCameraPermission = fields.getValue("has_camera_permission"),
+            clientSeenStoreMediaList = fields.getValue("client_seen_store_media_list"),
+            feedViewInfo = fields.getValue("feed_view_info"),
+            phoneId = fields.getValue("phone_id"),
+            reason = fields.getValue("reason"),
+            batteryLevel = fields.getValue("battery_level"),
+            timezoneOffset = fields.getValue("timezone_offset"),
+            clientRecordedRequestTimeMs = fields.getValue("client_recorded_request_time_ms"),
+            deviceTimezoneName = fields.getValue("device_timezone_name"),
+            deviceId = fields.getValue("device_id"),
+            requestId = fields.getValue("request_id"),
+            isPullToRefresh = fields.getValue("is_pull_to_refresh"),
+            uuid = fields.getValue("_uuid"),
+            pushDisabled = fields.getValue("push_disabled"),
+            includeAttributionUiData = fields.getValue("include_attribution_ui_data"),
+            isCharging = fields.getValue("is_charging"),
+            isNonFeedSurface = fields.getValue("is_non_feed_surface"),
+            isDarkMode = fields.getValue("is_dark_mode"),
+            willSoundOn = fields.getValue("will_sound_on"),
+            sessionId = fields.getValue("session_id"),
+            bloksVersioningId = fields.getValue("bloks_versioning_id")
+        )
+
+    suspend fun postLatestReelMedia(
+        userIdsJson: String,
+        uuid: String
+    ): Response<ResponseBody> = api.postLatestReelMedia(userIdsJson, uuid)
+
+    suspend fun getIcebreakers(): Response<ResponseBody> = api.getIcebreakers()
+
+    suspend fun getPendingRequestsPreview(
+        pendingInboxFilters: String = "[]"
+    ): Response<ResponseBody> = api.getPendingRequestsPreview(pendingInboxFilters)
+
+    suspend fun getNewsInbox(
+        timezoneOffset: String,
+        timezoneName: String
+    ): Response<ResponseBody> = api.getNewsInbox(
+        timezoneOffset = timezoneOffset,
+        timezoneName = timezoneName
+    )
 
     fun fetchImageBytes(url: String): ByteArray? {
         if (url.isBlank()) return null

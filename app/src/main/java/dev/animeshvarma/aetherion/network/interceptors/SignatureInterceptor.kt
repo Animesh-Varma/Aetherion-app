@@ -83,6 +83,9 @@ class SignatureInterceptor(
             path.contains("/attestation/") -> "unknown"
             path.contains("/qe/sync/") || path.contains("/launcher/sync/") ||
                 path.contains("/launcher/mobileconfig/") || path.contains("/accounts/") -> null
+            path.contains("feed/get_latest_reel_media") ->
+                Constants.DIRECT_INBOX_CLIENT_ENDPOINT
+            path.contains("/feed/reels_tray/") || path.contains("/feed/timeline/") -> "unknown"
             else -> Constants.FEED_CLIENT_ENDPOINT
         }
 
@@ -99,6 +102,9 @@ class SignatureInterceptor(
             if (path.contains("graphql")) return null
             return FORM
         }
+
+        /** Captured post-session GraphQL Notes calls never carry x-ig-www-claim. */
+        internal fun shouldSendWwwClaim(isGraphQl: Boolean): Boolean = !isGraphQl
 
         internal fun friendlyNameFor(path: String): String = when {
             path.contains("/launcher/mobileconfig/") ->
@@ -235,7 +241,7 @@ class SignatureInterceptor(
         } else if (isPostSession) {
             builder.header("x-ig-device-timezone", deviceProfile.timeZoneName)
             builder.header("x-ig-device-languages", deviceProfile.deviceLanguagesJson)
-            if (!isGraphQl) {
+            if (shouldSendWwwClaim(isGraphQl)) {
                 builder.header("x-ig-www-claim", deviceFingerprint.wwwClaim)
             }
             if (deviceFingerprint.igAuth.isNotBlank()) {

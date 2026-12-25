@@ -19,6 +19,7 @@ import dev.animeshvarma.aetherion.bloks.LoginResult
 import dev.animeshvarma.aetherion.bloks.TwoFactorRequiredException
 import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.network.SessionWarmUp
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.network.models.OwnProfileData
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
@@ -55,6 +56,7 @@ private fun freshSteps(): List<StepUi> = LoginStep.entries.map { StepUi(it) }
 class MainViewModel @Inject constructor(
     private val orchestrator: BloksLoginOrchestrator,
     private val apiClient: InstagramApiClient,
+    private val sessionWarmUp: SessionWarmUp,
     @ApplicationContext private val appContext: Context,
     val deviceFingerprint: DeviceFingerprint
 ) : ViewModel(), LoginObserver {
@@ -125,6 +127,7 @@ class MainViewModel @Inject constructor(
             _state.value = LoginUiState.Error("Enter both your username and password.")
             return
         }
+        sessionWarmUp.reset()
         pendingUsername = username.trim()
         activeStep = null
         _steps.value = freshSteps()
@@ -141,6 +144,7 @@ class MainViewModel @Inject constructor(
                 log(TerminalLevel.GOOD, "ready — opening workspace")
                 delay(750)                      // let the final ticks render
                 _state.value = LoginUiState.Success(result)
+                sessionWarmUp.trigger()
 
             } catch (e: TwoFactorRequiredException) {
                 failActive("2FA required")
@@ -187,7 +191,10 @@ class MainViewModel @Inject constructor(
         _profileState.value = ProfileUiState.Loading
         viewModelScope.launch {
             runCatching { orchestrator.fetchProfile(NoopLoginObserver) }
-                .onSuccess { _profileState.value = ProfileUiState.Loaded(it) }
+                .onSuccess {
+                    _profileState.value = ProfileUiState.Loaded(it)
+                    sessionWarmUp.trigger()
+                }
                 .onFailure {
                     _profileState.value = ProfileUiState.Error(
                         it.message ?: "Failed to load your profile"
@@ -208,6 +215,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun logout() {
+        sessionWarmUp.reset()
         deviceFingerprint.clearSession()
         LegacyWebSessionCleanup.clearAll(appContext)
         imageCache.clear()

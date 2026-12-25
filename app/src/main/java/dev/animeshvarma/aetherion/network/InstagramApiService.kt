@@ -214,6 +214,25 @@ interface InstagramApiService {
         @FieldMap fields: Map<String, String>
     ): Response<ResponseBody>
 
+    /**
+     * Notes GraphQL envelope with explicit fields so the captured wire order
+     * (method, format, server_timestamps, locale, fb_api_req_friendly_name,
+     * client_doc_id, variables) is guaranteed regardless of caller map iteration.
+     */
+    @FormUrlEncoded
+    @POST
+    suspend fun postNotesGraphQlRaw(
+        @Url url: String,
+        @HeaderMap extraHeaders: Map<String, String>,
+        @Field("method") method: String,
+        @Field("format") format: String,
+        @Field("server_timestamps") serverTimestamps: String,
+        @Field("locale") locale: String,
+        @Field("fb_api_req_friendly_name") friendlyName: String,
+        @Field("client_doc_id") docId: String,
+        @Field("variables") variables: String
+    ): Response<ResponseBody>
+
     @FormUrlEncoded
     @POST("feed/timeline/")
     suspend fun postFeedTimeline(
@@ -232,6 +251,69 @@ interface InstagramApiService {
     suspend fun postReelsMediaStream(
         @Field("reel_ids") reelIdsJson: String
     ): Response<JsonElement>
+
+    // ---- Normal read-only warm-up traffic (captured v460 shapes) ----
+    @FormUrlEncoded
+    @POST("feed/reels_tray/")
+    suspend fun postReelsTrayWarmUp(
+        @Field("reason") reason: String,
+        @Field("timezone_offset") timezoneOffset: String,
+        @Field("tray_session_id") traySessionId: String,
+        @Field("request_id") requestId: String,
+        @Field("_uuid") uuid: String,
+        @Field("page_size") pageSize: String
+    ): Response<ResponseBody>
+
+    @FormUrlEncoded
+    @POST("feed/timeline/")
+    suspend fun postFeedTimelineWarmUp(
+        @Field("has_camera_permission") hasCameraPermission: String,
+        @Field("client_seen_store_media_list") clientSeenStoreMediaList: String,
+        @Field("feed_view_info") feedViewInfo: String,
+        @Field("phone_id") phoneId: String,
+        @Field("reason") reason: String,
+        @Field("battery_level") batteryLevel: String,
+        @Field("timezone_offset") timezoneOffset: String,
+        @Field("client_recorded_request_time_ms") clientRecordedRequestTimeMs: String,
+        @Field("device_timezone_name") deviceTimezoneName: String,
+        @Field("device_id") deviceId: String,
+        @Field("request_id") requestId: String,
+        @Field("is_pull_to_refresh") isPullToRefresh: String,
+        @Field("_uuid") uuid: String,
+        @Field("push_disabled") pushDisabled: String,
+        @Field("include_attribution_ui_data") includeAttributionUiData: String,
+        @Field("is_charging") isCharging: String,
+        @Field("is_non_feed_surface") isNonFeedSurface: String,
+        @Field("is_dark_mode") isDarkMode: String,
+        @Field("will_sound_on") willSoundOn: String,
+        @Field("session_id") sessionId: String,
+        @Field("bloks_versioning_id") bloksVersioningId: String
+    ): Response<ResponseBody>
+
+    @FormUrlEncoded
+    @POST("feed/get_latest_reel_media/")
+    suspend fun postLatestReelMedia(
+        @Field("user_ids") userIds: String,
+        @Field("_uuid") uuid: String
+    ): Response<ResponseBody>
+
+    @GET("direct_v2/icebreakers/get/")
+    suspend fun getIcebreakers(): Response<ResponseBody>
+
+    @GET("direct_v2/async_get_pending_requests_preview/")
+    suspend fun getPendingRequestsPreview(
+        @Query("pending_inbox_filters") pendingInboxFilters: String = "[]"
+    ): Response<ResponseBody>
+
+    @GET("news/inbox/")
+    suspend fun getNewsInbox(
+        @Query("could_truncate_feed") couldTruncateFeed: String = "true",
+        @Query("should_skip_su") shouldSkipSu: String = "true",
+        @Query("mark_as_seen") markAsSeen: String = "false",
+        @Query("timezone_offset") timezoneOffset: String,
+        @Query("push_disabled") pushDisabled: String = "true",
+        @Query("timezone_name") timezoneName: String
+    ): Response<ResponseBody>
 
     // ---- Account / profile ----
     @GET("multiple_accounts/get_account_family/")
