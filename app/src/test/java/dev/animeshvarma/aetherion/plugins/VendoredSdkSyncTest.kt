@@ -19,7 +19,7 @@ class VendoredSdkSyncTest {
             }
             .toMap()
         assertEquals("Animesh-Varma/Aetherion-SDK", manifest["source"])
-        assertEquals("6d80b1c", manifest["commit"])
+        assertEquals("8846d3b", manifest["commit"])
 
         val allTreeFiles = ((File(root, "aetherion").walkTopDown().toList() +
             File(root, "plugins").walkTopDown().toList()))
@@ -40,11 +40,12 @@ class VendoredSdkSyncTest {
             .filter { it.extension == "py" }
             .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
 
-        assertEquals(33, files.size)
+        assertEquals(34, files.size)
         assertEquals(files.size.toString(), manifest["files"])
         assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/profile_viewer.py" })
         assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/set_note.py" })
         assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/euterpe.py" })
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "aetherion/modules/media.py" })
 
         val digest = MessageDigest.getInstance("SHA-256")
         for (file in files) {

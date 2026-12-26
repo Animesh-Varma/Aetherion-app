@@ -11,6 +11,7 @@ import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
 import dev.animeshvarma.aetherion.network.CronetTransport
 import dev.animeshvarma.aetherion.network.InstagramApiClient
 import dev.animeshvarma.aetherion.plugins.PluginAutoSync
+import dev.animeshvarma.aetherion.service.PluginSyncController
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -30,6 +31,9 @@ class AetherionApplication : Application() {
 
     @Inject
     lateinit var pluginAutoSync: PluginAutoSync
+
+    @Inject
+    lateinit var pluginSyncController: PluginSyncController
 
     private val startedActivities = AtomicInteger(0)
     private val initialForegroundSeeded = AtomicBoolean(false)
@@ -64,6 +68,9 @@ class AetherionApplication : Application() {
                 if (startedActivities.incrementAndGet() == 1) {
                     if (::appForegroundState.isInitialized) {
                         appForegroundState.setForeground(true)
+                    }
+                    if (::pluginSyncController.isInitialized) {
+                        pluginSyncController.refresh()
                     }
                     if (initialForegroundSeeded.compareAndSet(true, false)) return
                     if (::apiClient.isInitialized) apiClient.onAppForeground()

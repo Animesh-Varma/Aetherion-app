@@ -21,7 +21,7 @@ from aetherion.ui import (
 PLUGIN_ID = "set_note"
 PLUGIN_TITLE = "Set Note"
 PLUGIN_DESCRIPTION = "Share a note with text, music, location, GIF, themes or normal colors, and audience options."
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "0.0.1"
 PLUGIN_AUTHOR = "Animesh Varma"
 PLUGIN_ACTION_LABEL = "Share note"
 PLUGIN_PERMISSIONS = {

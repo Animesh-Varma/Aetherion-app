@@ -1,6 +1,14 @@
 package dev.animeshvarma.aetherion.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -341,6 +349,10 @@ fun PluginSettingsScreen(
                                 }
                             }
                         }
+                    }
+
+                    item(key = "media_access") {
+                        NotificationAccessCard(plugin)
                     }
 
                     item(key = "settings_header") {
@@ -1484,5 +1496,74 @@ private fun PluginBehaviorBadge(plugin: PluginDescriptor) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
+    }
+}
+
+
+@Composable
+private fun NotificationAccessCard(plugin: PluginDescriptor) {
+    if (plugin.permissions.actions.none { it.equals("media.read", ignoreCase = true) }) return
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var granted by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        fun refresh() {
+            granted = NotificationManagerCompat.getEnabledListenerPackages(context)
+                .contains(context.packageName)
+        }
+        refresh()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Now playing access",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (granted) {
+                            "Granted. Media changes trigger immediate updates without network polling."
+                        } else {
+                            "Grant notification access to read the current song immediately and avoid polling."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                if (!granted) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            }
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = "plugin-notification-access:${plugin.id}"
+                        }
+                    ) {
+                        Text("Open")
+                    }
+                }
+            }
+        }
     }
 }

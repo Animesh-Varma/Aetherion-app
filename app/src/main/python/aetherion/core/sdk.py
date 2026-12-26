@@ -20,6 +20,7 @@ from aetherion.modules.search import SearchModule
 from aetherion.modules.live import LiveModule
 from aetherion.modules.misc import MiscModule
 from aetherion.modules.net import NetModule
+from aetherion.modules.media import MediaModule
 
 class AetherionSDK:
     def __init__(self, mock_mode: bool = False, transport: Optional[BaseTransport] = None):
@@ -48,6 +49,7 @@ class AetherionSDK:
         self.live = LiveModule(self)
         self.misc = MiscModule(self)
         self.net = NetModule(self)
+        self.media = MediaModule(self)
 
     def register_ui(self, ui_builder: UIBuilder):
         """Registers the UI Schema. In Mock Mode, prints the controls to the console."""

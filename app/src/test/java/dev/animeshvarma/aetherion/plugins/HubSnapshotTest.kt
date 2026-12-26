@@ -1,0 +1,66 @@
+package dev.animeshvarma.aetherion.plugins
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HubSnapshotTest {
+
+    @Test
+    fun bundledSnapshotHasThreeHubReadmesAndManifests() {
+        val raw = File("src/main/assets/hub_snapshot.json").readText()
+        val snapshot = HubSnapshotPolicy.parseSnapshot(raw)
+        assertNotNull(snapshot)
+        assertEquals(1, snapshot!!.schema)
+        assertEquals(listOf("profile_viewer", "set_note", "euterpe"), snapshot.plugins.map { it.id })
+        snapshot.plugins.forEach { entry ->
+            assertEquals("hub", entry.manifest.source)
+            assertTrue(entry.manifest.hubReviewed)
+            assertTrue("README for ${entry.id}", entry.readme.length > 100)
+            assertTrue(entry.manifest.version == "0.0.1")
+        }
+        val euterpe = snapshot.plugins.first { it.id == "euterpe" }
+        assertTrue("media.read" in euterpe.manifest.permissions.actions)
+        assertEquals(60, euterpe.manifest.backgroundSyncSeconds)
+        assertEquals(0, snapshot.plugins.first { it.id == "set_note" }.manifest.backgroundSyncSeconds)
+    }
+
+    @Test
+    fun hubSyncPathsRestrictToPluginFoldersAndRejectTraversal() {
+        assertTrue(HubSnapshotPolicy.safeManifestPath("plugins/euterpe/manifest.json"))
+        assertTrue(HubSnapshotPolicy.safeReadmePath("plugins/euterpe/README.md"))
+        assertFalse(HubSnapshotPolicy.safeManifestPath("plugins/../secrets.json"))
+        assertFalse(HubSnapshotPolicy.safeManifestPath("bundles/euterpe.py"))
+        assertFalse(HubSnapshotPolicy.safeReadmePath("plugins/euterpe/euterpe.py"))
+        assertFalse(HubSnapshotPolicy.safeManifestPath("/plugins/euterpe/manifest.json"))
+    }
+
+    @Test
+    fun hubEntryValidationRequiresMatchingHashVersionAndReviewFlags() {
+        val manifest = PluginManifest(
+            id = "euterpe",
+            module = "plugins.euterpe",
+            title = "Euterpe",
+            version = "0.0.1",
+            publisher = "Animesh Varma",
+            source = "hub",
+            hubReviewed = true,
+            hash = "abc123"
+        )
+        val entry = HubIndexEntry(
+            id = "euterpe",
+            version = "0.0.1",
+            manifest = "plugins/euterpe/manifest.json",
+            readme = "plugins/euterpe/README.md",
+            hash = "abc123"
+        )
+        assertTrue(HubSnapshotPolicy.isUsableEntry(entry, manifest))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry.copy(hash = "other"), manifest))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(source = "built-in")))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(hubReviewed = false)))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(version = "0.0.2")))
+    }
+}

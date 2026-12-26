@@ -21,12 +21,13 @@ import dev.animeshvarma.aetherion.notes.InstagramNotesPickerTransport
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
+import dev.animeshvarma.aetherion.media.NowPlayingState
 import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.profile.InstagramProfileViewTransport
 import dev.animeshvarma.aetherion.profile.ProfileViewClient
 import dev.animeshvarma.aetherion.plugins.AndroidKeystoreSecretCipher
-import dev.animeshvarma.aetherion.plugins.OfflineHubPluginRegistry
-import dev.animeshvarma.aetherion.plugins.OfflinePluginHubRepository
+import dev.animeshvarma.aetherion.plugins.CachedPluginHubRepository
+import dev.animeshvarma.aetherion.plugins.RawGithubTextFetcher
 import dev.animeshvarma.aetherion.plugins.PluginActionDispatcher
 import dev.animeshvarma.aetherion.plugins.PluginFiles
 import dev.animeshvarma.aetherion.plugins.PluginManifestRepository
@@ -57,7 +58,21 @@ object PluginsModule {
 
     @Provides
     @Singleton
-    fun providePluginHubRepository(): PluginHubRepository = OfflinePluginHubRepository()
+    fun provideCachedHubRepository(
+        @ApplicationContext context: Context
+    ): CachedPluginHubRepository = CachedPluginHubRepository(
+        context,
+        RawGithubTextFetcher(
+            ExternalTextClient(
+                OkHttpExternalJsonTransport(),
+                allowedHosts = setOf("raw.githubusercontent.com")
+            )
+        )
+    )
+
+    @Provides
+    @Singleton
+    fun providePluginHubRepository(repo: CachedPluginHubRepository): PluginHubRepository = repo
 
     @Provides
     @Singleton
@@ -67,7 +82,7 @@ object PluginsModule {
 
     @Provides
     @Singleton
-    fun provideHubPluginRegistry(): HubPluginRegistry = OfflineHubPluginRegistry()
+    fun provideHubPluginRegistry(repo: CachedPluginHubRepository): HubPluginRegistry = repo
 
     @Provides
     @Singleton
@@ -164,7 +179,8 @@ object PluginsModule {
         profileViewClient: ProfileViewClient,
         preWriteActivity: PreWriteActivity,
         nativeSteps: NativeSteps,
-        appForegroundState: AppForegroundState
+        appForegroundState: AppForegroundState,
+        nowPlayingState: NowPlayingState
     ): PluginActionDispatcher {
         val notesHandler = NotesActionHandler(
             client = notesClient,
@@ -178,6 +194,7 @@ object PluginsModule {
             notesPickerClient = notesPickerClient,
             externalJsonClient = externalJsonClient,
             externalTextClient = externalTextClient,
+            nowPlayingState = nowPlayingState,
             foregroundState = appForegroundState
         )
     }

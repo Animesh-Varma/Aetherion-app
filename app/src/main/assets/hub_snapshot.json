@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "updated": "2026-12-27",
+  "plugins": [
+    {
+      "id": "profile_viewer",
+      "manifest": {
+        "id": "profile_viewer",
+        "module": "plugins.profile_viewer",
+        "title": "Profile Viewer",
+        "version": "0.0.1",
+        "publisher": "Animesh Varma",
+        "description": "Open any profile you can view, including private mutuals.",
+        "source": "hub",
+        "hub_reviewed": true,
+        "action_label": "Open profile",
+        "confirm_run": false,
+        "confirm_title": "",
+        "confirm_message": "",
+        "hash": "459f719308a2bac0eae6273761f3312c39ef02dc05f4853a86ff5d5abf47c691",
+        "bundle": "plugins/profile_viewer/profile_viewer.py",
+        "background_sync_seconds": 0,
+        "permissions": {
+          "actions": [
+            "profile.read"
+          ],
+          "network_domains": [],
+          "storage": false,
+          "secrets": [],
+          "background_work": false,
+          "no_step": false
+        }
+      },
+      "readme": "# Profile Viewer\n\n**Plugin ID:** `profile_viewer` · **Version:** `0.0.1` · **Publisher:** Animesh Varma\n\nOpen an Instagram profile inside Aetherion, including profiles that are only visible to mutual followers. Enter a username without `@` and the plugin asks the host for the profile view; the app renders the avatar, bio, links, highlights and posts grid.\n\n## Permissions\n\n- `profile.read` — read the profile you requested.\n- Foreground only (`background_work: false`).\n- No network hosts beyond the host app's own Instagram session, no persistent settings or secrets.\n\n## Files\n\n- `manifest.json` — authoritative Hub manifest.\n- `profile_viewer.py` — plugin bundle (not downloaded by app metadata sync).\n\n## Limitations\n\nPrivate profiles remain subject to Instagram's visibility rules; the app does not bypass permissions. Unofficial/custom copies run in-process in the app's Python runtime and are not sandboxed.\n"
+    },
+    {
+      "id": "set_note",
+      "manifest": {
+        "id": "set_note",
+        "module": "plugins.set_note",
+        "title": "Set Note",
+        "version": "0.0.1",
+        "publisher": "Animesh Varma",
+        "description": "Share a note with text, music, location, GIF, themes or normal colors, and audience options.",
+        "source": "hub",
+        "hub_reviewed": true,
+        "action_label": "Share note",
+        "confirm_run": true,
+        "confirm_title": "Share this note?",
+        "confirm_message": "This replaces your current note on the account.",
+        "hash": "25ccf5f319eac9b6763c319af26b96e6eb4b9b49cc3e10e11e1939c4e93c2704",
+        "bundle": "plugins/set_note/set_note.py",
+        "background_sync_seconds": 0,
+        "permissions": {
+          "actions": [
+            "notes.create"
+          ],
+          "network_domains": [],
+          "storage": true,
+          "secrets": [],
+          "background_work": false,
+          "no_step": false
+        }
+      },
+      "readme": "# Set Note\n\n**Plugin ID:** `set_note` · **Version:** `0.0.1` · **Publisher:** Animesh Varma\n\nCompose and share an Instagram Note with text, music search, location search, a GIF, animated themes or normal colors, audience selection, and comments.\n\n## Permissions\n\n- `notes.create` — replace the signed-in account's current Note.\n- Local settings storage; last selected options are saved.\n- Foreground only (`background_work: false`).\n- No direct external network hosts or stored secrets.\n\n## Files\n\n- `manifest.json` — authoritative Hub manifest.\n- `set_note.py` — plugin bundle (not downloaded by app metadata sync).\n\n## Notes\n\nThe host performs the native composer preparation automatically before a note is created and asks for confirmation. Pickers such as music, location and GIF are ephemeral and are not persisted between runs.\n"
+    },
+    {
+      "id": "euterpe",
+      "manifest": {
+        "id": "euterpe",
+        "module": "plugins.euterpe",
+        "title": "Euterpe",
+        "version": "0.0.1",
+        "publisher": "Animesh Varma",
+        "description": "Show your current or latest track as an Instagram Note, with themes, normal colors and text + GIF idle fallbacks.",
+        "source": "hub",
+        "hub_reviewed": true,
+        "action_label": "Update note",
+        "confirm_run": true,
+        "confirm_title": "Update your note?",
+        "confirm_message": "This replaces your current note with your Last.fm activity.",
+        "hash": "4853c81b8edb373f4fae086f72cd1e43415d4a8c2e3291629e2183c99adb0f6a",
+        "bundle": "plugins/euterpe/euterpe.py",
+        "background_sync_seconds": 60,
+        "permissions": {
+          "actions": [
+            "media.read",
+            "notes.read",
+            "notes.create"
+          ],
+          "network_domains": [
+            "lfm.xiffy.nl"
+          ],
+          "storage": true,
+          "secrets": [],
+          "background_work": true,
+          "no_step": false
+        }
+      },
+      "readme": "# Euterpe\n\n**Plugin ID:** `euterpe` · **Version:** `0.0.1` · **Publisher:** Animesh Varma\n\nEuterpe — named for the Greek Muse of music and lyric poetry — shares what you are listening to as an Instagram Note. It supports a text template, optional matching Instagram music attachment, animated themes or normal colors, and idle text/GIF fallbacks (including text + GIF together).\n\n## Listening source\n\nBecause Last.fm now requires Pro to create API keys and for read API methods, Euterpe asks only for a Last.fm username and reads the public community Last.fm RSS feed at `lfm.xiffy.nl` through the host's allowlisted text fetch. No API key or secret is stored. When local now-playing information is available it is used first, avoiding network polling and showing a track before Last.fm scrobbles it.\n\n## Permissions and background behaviour\n\n- `notes.read` — reserved for Notes reads used during matching/preparation.\n- `notes.create` — update the signed-in account's Note.\n- `media.read` — read the device's current media session (when notification access is granted) for immediate now-playing text.\n- Network host `lfm.xiffy.nl` only.\n- Settings storage; no API-key secret.\n- `background_work: true` and `background_sync_seconds: 60` as a low-frequency Last.fm fallback; local media changes trigger updates immediately. Duplicate auto-sync Note writes are suppressed until the track, text, style, username, or playback source changes.\n- `no_step: false` — the host performs its automatic native preparation before relevant SDK actions.\n\n## Files\n\n- `manifest.json` — authoritative Hub manifest.\n- `euterpe.py` — plugin bundle (not downloaded by app metadata sync).\n\n## Limitations\n\nThe community feed is not an official Last.fm API and may change or go offline. In-process plugins are not sandboxed. Background freshness depends on the host's notification-access/background service support on the device.\n"
+    }
+  ]
+}

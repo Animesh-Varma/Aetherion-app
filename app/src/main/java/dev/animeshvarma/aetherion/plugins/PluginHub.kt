@@ -1,29 +1,192 @@
 package dev.animeshvarma.aetherion.plugins
 
-/** Result of checking the plugin hub repository. */
-sealed interface PluginHubResult {
-    data class Offline(val message: String) : PluginHubResult
-    data class Available(val message: String, val entries: List<String> = emptyList()) : PluginHubResult
-    data class Failed(val message: String) : PluginHubResult
+import android.content.Context
+import dev.animeshvarma.aetherion.network.ExternalTextClient
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import java.io.File
+
+@Serializable
+data class HubPluginEntry(
+    val id: String = "",
+    val manifest: PluginManifest = PluginManifest(),
+    val readme: String = ""
+)
+
+@Serializable
+data class HubSnapshot(
+    val schema: Int = 1,
+    val updated: String = "",
+    val plugins: List<HubPluginEntry> = emptyList()
+)
+
+@Serializable
+internal data class HubIndexEntry(
+    val id: String = "",
+    val version: String = "",
+    val manifest: String = "",
+    val readme: String = "",
+    val hash: String = ""
+)
+
+@Serializable
+internal data class HubIndex(
+    val schema: Int = 1,
+    val updated: String = "",
+    val plugins: List<HubIndexEntry> = emptyList()
+)
+
+sealed interface HubSyncOutcome {
+    data class Success(val snapshot: HubSnapshot) : HubSyncOutcome
+    data class Failure(val message: String) : HubSyncOutcome
 }
 
-/** Source for hub plugins. The hub repository is not online yet. */
-interface PluginHubRepository {
-    suspend fun load(): PluginHubResult
+interface HubTextFetcher {
+    suspend fun get(url: String): String?
 }
 
-class OfflinePluginHubRepository(
-    private val message: String = "Plugin Hub is not available in this build yet."
-) : PluginHubRepository {
-    override suspend fun load(): PluginHubResult = PluginHubResult.Offline(message)
+class RawGithubTextFetcher(private val client: ExternalTextClient) : HubTextFetcher {
+    override suspend fun get(url: String): String? {
+        val result = client.getText(url)
+        return if (result.ok) result.text else null
+    }
 }
 
+/** Source for Hub metadata (manifest+README cache; never downloads .py bundles). */
+interface PluginHubRepository : HubPluginRegistry {
+    fun localSnapshot(): HubSnapshot
+    fun isFromCache(): Boolean
+    suspend fun sync(): HubSyncOutcome
+}
 
-/** Resolves authoritative Hub manifests for plugin bundles. Hub is offline in this build. */
+/** Resolves authoritative Hub manifests for plugin bundles from the local/cache snapshot. */
 interface HubPluginRegistry {
     suspend fun resolve(module: String, bundleHash: String): PluginManifest?
 }
 
-class OfflineHubPluginRegistry : HubPluginRegistry {
-    override suspend fun resolve(module: String, bundleHash: String): PluginManifest? = null
+object HubSnapshotPolicy {
+    private const val MANIFEST_PATH_PATTERN = "^plugins/[A-Za-z0-9_.-]+/manifest\\.json$"
+    private const val README_PATH_PATTERN = "^plugins/[A-Za-z0-9_.-]+/README\\.md$"
+
+    fun safeManifestPath(path: String): Boolean = Regex(MANIFEST_PATH_PATTERN).matches(path)
+    fun safeReadmePath(path: String): Boolean = Regex(README_PATH_PATTERN).matches(path)
+
+    internal fun isUsableEntry(entry: HubIndexEntry, manifest: PluginManifest): Boolean =
+        manifest.id == entry.id &&
+            manifest.version == entry.version &&
+            manifest.source == "hub" &&
+            manifest.hubReviewed &&
+            manifest.hash.equals(entry.hash, ignoreCase = true) &&
+            PluginManifestRepository.validManifest(manifest)
+
+    fun parseSnapshot(raw: String): HubSnapshot? =
+        runCatching { PluginJson.json.decodeFromString(HubSnapshot.serializer(), raw) }
+            .getOrNull()
+            ?.takeIf { it.schema == 1 }
+
+    internal fun parseIndex(raw: String): HubIndex? =
+        runCatching { PluginJson.json.decodeFromString(HubIndex.serializer(), raw) }
+            .getOrNull()
+            ?.takeIf { it.schema == 1 }
+
+    internal fun indexEntries(raw: String): List<Triple<String, List<String>, String>>? {
+        val index = parseIndex(raw) ?: return null
+        return index.plugins.map { entry ->
+            Triple(entry.id, listOf(entry.manifest, entry.readme), entry.hash)
+        }
+    }
+}
+
+/**
+ * Local-first Hub repository:
+ * - bundled snapshot in APK assets shows Hub plugins without any download;
+ * - synced metadata cache (manifest + README only, never .py bundles) is loaded next launch;
+ * - sync() fetches plugins/index.json and per-plugin manifest/README from the public Hub.
+ */
+class CachedPluginHubRepository(
+    private val context: Context,
+    private val fetcher: HubTextFetcher
+) : PluginHubRepository {
+    private val lock = Any()
+    private var snapshot: HubSnapshot = loadLocal()
+    @Volatile private var fromCache: Boolean = readCache() != null
+
+    override fun localSnapshot(): HubSnapshot = synchronized(lock) { snapshot }
+
+    override fun isFromCache(): Boolean = fromCache
+
+    private fun loadBundled(): HubSnapshot {
+        return runCatching {
+            val raw = context.assets.open(SNAPSHOT_ASSET).bufferedReader().use { it.readText() }
+            HubSnapshotPolicy.parseSnapshot(raw) ?: HubSnapshot()
+        }.getOrDefault(HubSnapshot())
+    }
+
+    private fun readCache(): HubSnapshot? = runCatching {
+        val file = cacheFile()
+        if (!file.isFile) return null
+        HubSnapshotPolicy.parseSnapshot(file.readText())
+    }.getOrNull()?.takeIf { it.plugins.isNotEmpty() }
+
+    private fun loadLocal(): HubSnapshot = readCache() ?: loadBundled()
+
+    private fun cacheFile(): File = File(context.filesDir, CACHE_FILE)
+
+    override suspend fun sync(): HubSyncOutcome {
+        val indexText = fetcher.get(BASE_URL + "plugins/index.json")
+            ?: return HubSyncOutcome.Failure("Could not reach the Plugin Hub.")
+        val index = HubSnapshotPolicy.parseIndex(indexText)
+            ?: return HubSyncOutcome.Failure("Plugin Hub index was not valid.")
+        val entries = mutableListOf<HubPluginEntry>()
+        for (item in index.plugins) {
+            if (!HubSnapshotPolicy.safeManifestPath(item.manifest)) continue
+            if (item.readme.isNotBlank() && !HubSnapshotPolicy.safeReadmePath(item.readme)) continue
+            val manifestText = fetcher.get(BASE_URL + item.manifest) ?: continue
+            val manifest = runCatching {
+                PluginJson.json.decodeFromString(PluginManifest.serializer(), manifestText)
+            }.getOrNull() ?: continue
+            if (!HubSnapshotPolicy.isUsableEntry(item, manifest)) continue
+            val readme = if (item.readme.isNotBlank()) {
+                fetcher.get(BASE_URL + item.readme).orEmpty()
+            } else {
+                ""
+            }
+            entries += HubPluginEntry(id = item.id, manifest = manifest, readme = readme)
+        }
+        if (entries.isEmpty()) {
+            return HubSyncOutcome.Failure("Plugin Hub returned no usable plugins.")
+        }
+        val next = HubSnapshot(schema = 1, updated = index.updated, plugins = entries)
+        runCatching {
+            val file = cacheFile()
+            val temp = File(file.parentFile, "${file.name}.tmp")
+            temp.writeText(PluginJson.json.encodeToString(next))
+            if (!temp.renameTo(file)) {
+                file.writeText(PluginJson.json.encodeToString(next))
+                temp.delete()
+            }
+        }
+        synchronized(lock) {
+            snapshot = next
+            fromCache = true
+        }
+        return HubSyncOutcome.Success(next)
+    }
+
+    override suspend fun resolve(module: String, bundleHash: String): PluginManifest? {
+        val current = localSnapshot()
+        return current.plugins.map { it.manifest }.firstOrNull { manifest ->
+            manifest.module == module &&
+                manifest.hubReviewed &&
+                manifest.source == "hub" &&
+                manifest.hash.equals(bundleHash, ignoreCase = true) &&
+                PluginManifestRepository.validManifest(manifest)
+        }
+    }
+
+    companion object {
+        const val SNAPSHOT_ASSET = "hub_snapshot.json"
+        const val CACHE_FILE = "hub_cache.json"
+        const val BASE_URL = "https://raw.githubusercontent.com/Animesh-Varma/Aetherion-hub/main/"
+    }
 }

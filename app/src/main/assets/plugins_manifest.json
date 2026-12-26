@@ -5,7 +5,7 @@
       "id": "profile_viewer",
       "module": "plugins.profile_viewer",
       "title": "Profile Viewer",
-      "version": "1.0.0",
+      "version": "0.0.1",
       "publisher": "Animesh Varma",
       "description": "Open any profile you can view, including private mutuals.",
       "source": "built-in",
@@ -14,7 +14,7 @@
       "confirm_run": false,
       "confirm_title": "",
       "confirm_message": "",
-      "hash": "71aaab608aa18d2a92a1907434f2257fa328fcf78ebe592f0b6bcf77f8a86b99",
+      "hash": "459f719308a2bac0eae6273761f3312c39ef02dc05f4853a86ff5d5abf47c691",
       "permissions": {
         "actions": [
           "profile.read"
@@ -31,7 +31,7 @@
       "id": "set_note",
       "module": "plugins.set_note",
       "title": "Set Note",
-      "version": "1.1.0",
+      "version": "0.0.1",
       "publisher": "Animesh Varma",
       "description": "Share a note with text, music, location, GIF, themes or normal colors, and audience options.",
       "source": "built-in",
@@ -40,7 +40,7 @@
       "confirm_run": true,
       "confirm_title": "Share this note?",
       "confirm_message": "This replaces your current note on the account.",
-      "hash": "dd8d9a55b800114ddebb201b4edd6265d72218207579025d86fc63e4d43ec514",
+      "hash": "25ccf5f319eac9b6763c319af26b96e6eb4b9b49cc3e10e11e1939c4e93c2704",
       "permissions": {
         "actions": [
           "notes.create"
@@ -57,7 +57,7 @@
       "id": "euterpe",
       "module": "plugins.euterpe",
       "title": "Euterpe",
-      "version": "1.2.0",
+      "version": "0.0.1",
       "publisher": "Animesh Varma",
       "description": "Show your latest Last.fm track as an Instagram Note, with themes, normal colors and text + GIF idle fallbacks.",
       "source": "built-in",
@@ -66,9 +66,10 @@
       "confirm_run": true,
       "confirm_title": "Update your note?",
       "confirm_message": "This replaces your current note with your Last.fm activity.",
-      "hash": "eade60069110c2d28a6cd72c1c07954d2074b2316e1dea3a80440d4a90026dca",
+      "hash": "4853c81b8edb373f4fae086f72cd1e43415d4a8c2e3291629e2183c99adb0f6a",
       "permissions": {
         "actions": [
+          "media.read",
           "notes.read",
           "notes.create"
         ],
@@ -80,7 +81,7 @@
         "background_work": true,
         "no_step": false
       },
-      "background_sync_seconds": 7
+      "background_sync_seconds": 60
     }
   ]
 }

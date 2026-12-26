@@ -2,7 +2,7 @@ package dev.animeshvarma.aetherion.util
 
 object Constants {
     const val APP_NAME = "Aetherion"
-    const val APP_VERSION = "v0.0.2-poc"
+    const val APP_VERSION = "v0.0.1"
     const val IG_VERSION = "460.0.0.45.74"
     const val IG_VERSION_CODE = "386614055"
     const val IG_UA_BUILD = "1144793459"

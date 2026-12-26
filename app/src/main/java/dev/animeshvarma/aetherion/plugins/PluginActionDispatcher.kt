@@ -1,6 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
 import dev.animeshvarma.aetherion.AppForegroundState
+import dev.animeshvarma.aetherion.media.NowPlayingState
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalTextClient
 import dev.animeshvarma.aetherion.network.NativeSteps
@@ -46,6 +47,7 @@ class PluginActionDispatcher(
     private val notesPickerClient: NotesPickerClient? = null,
     private val externalJsonClient: ExternalJsonClient? = null,
     private val externalTextClient: ExternalTextClient? = null,
+    private val nowPlayingState: NowPlayingState? = null,
     private val logSink: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     },
@@ -91,6 +93,9 @@ class PluginActionDispatcher(
         }
         if (action == ACTION_NET_GET_TEXT) {
             return handleNetGetText(request)
+        }
+        if (action == ACTION_MEDIA_NOW_PLAYING) {
+            return handleMediaNowPlaying(request)
         }
 
         val supported = action in SUPPORTED_NOTES_ACTIONS
@@ -229,6 +234,30 @@ class PluginActionDispatcher(
         }
     }
 
+    private fun handleMediaNowPlaying(request: PluginActionRequest): JsonObject {
+        val track = nowPlayingState?.track?.value
+        val playing = track != null && track.playing && track.title.isNotBlank()
+        return PluginJson.successResponse(
+            request.requestId,
+            buildJsonObject {
+                put("playing", JsonPrimitive(playing))
+                if (playing && track != null) {
+                    put(
+                        "track",
+                        buildJsonObject {
+                            put("title", JsonPrimitive(track.title))
+                            put("artist", JsonPrimitive(track.artist))
+                            put("album", JsonPrimitive(track.album))
+                            put("source", JsonPrimitive(track.source))
+                        }
+                    )
+                } else {
+                    put("track", JsonNull)
+                }
+            }
+        )
+    }
+
     private suspend fun handleNetGetText(request: PluginActionRequest): JsonObject {
         val client = externalTextClient
             ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
@@ -270,6 +299,7 @@ class PluginActionDispatcher(
         val scope = when (action) {
             NotesActionRegistry.PARSE, ACTION_NOTES_FIND_MUSIC -> "notes.read"
             ACTION_PROFILE_GET, ACTION_INFO_PROFILE_ID -> "profile.read"
+            ACTION_MEDIA_NOW_PLAYING -> "media.read"
             NotesActionRegistry.CREATE -> "notes.create"
             NotesActionRegistry.DELETE -> "notes.delete"
             else -> null
@@ -332,6 +362,7 @@ class PluginActionDispatcher(
         const val ACTION_NOTES_FIND_MUSIC = "notes.find_music"
         const val ACTION_NET_GET_JSON = "net.get_json"
         const val ACTION_NET_GET_TEXT = "net.get_text"
+        const val ACTION_MEDIA_NOW_PLAYING = "media.now_playing"
         const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Plugins host yet"
         const val ACTION_NOT_PERMITTED_MESSAGE = "Action is not permitted for this plugin."
         const val FOREGROUND_ONLY_MESSAGE =
@@ -347,6 +378,11 @@ class PluginActionDispatcher(
             NotesActionRegistry.DELETE
         )
         val SUPPORTED_HOST_ACTIONS = PROFILE_READ_ACTIONS + SUPPORTED_NOTES_ACTIONS +
-            setOf(ACTION_NOTES_FIND_MUSIC, ACTION_NET_GET_JSON, ACTION_NET_GET_TEXT)
+            setOf(
+                ACTION_NOTES_FIND_MUSIC,
+                ACTION_NET_GET_JSON,
+                ACTION_NET_GET_TEXT,
+                ACTION_MEDIA_NOW_PLAYING
+            )
     }
 }

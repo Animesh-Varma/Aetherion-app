@@ -14,6 +14,7 @@ import dev.animeshvarma.aetherion.notes.NotesOutcome
 import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.profile.ViewedProfile
+import dev.animeshvarma.aetherion.service.PluginSyncController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,8 +91,13 @@ data class PluginsUiState(
     val musicPicker: MusicPickerUiState = MusicPickerUiState(),
     val locationPicker: LocationPickerUiState = LocationPickerUiState(),
     val gifPicker: GifPickerUiState = GifPickerUiState(),
-    val hubLoading: Boolean = false,
-    val hubOfflineMessage: String? = null,
+    val hubLoading: Boolean = true,
+    val hubPlugins: List<HubPluginEntry> = emptyList(),
+    val hubUpdated: String = "",
+    val hubFromCache: Boolean = false,
+    val hubSyncing: Boolean = false,
+    val hubMessage: String? = null,
+    val hubError: String? = null,
     val hiddenBuiltInCount: Int = 0,
     val pendingConsent: PendingPluginConsent? = null
 )
@@ -108,7 +114,8 @@ class PluginsViewModel @Inject constructor(
     private val hubRepository: PluginHubRepository,
     private val pluginFiles: PluginFiles,
     private val appForegroundState: AppForegroundState,
-    private val logCenter: PluginLogCenter
+    private val logCenter: PluginLogCenter,
+    private val pluginSyncController: PluginSyncController
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PluginsUiState())
@@ -163,6 +170,7 @@ class PluginsViewModel @Inject constructor(
                         selectedPluginId = selected
                     )
                 }
+                pluginSyncController.refresh()
             }.onFailure { throwable ->
                 val message = PluginLogSanitizer.sanitize(
                     throwable.message ?: "Unable to load plugins."
@@ -178,27 +186,60 @@ class PluginsViewModel @Inject constructor(
     }
 
     fun refreshHub() {
+        viewModelScope.launch {
+            val snapshot = withContext(Dispatchers.IO) { hubRepository.localSnapshot() }
+            val fromCache = withContext(Dispatchers.IO) { hubRepository.isFromCache() }
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    hubPlugins = snapshot.plugins,
+                    hubUpdated = snapshot.updated,
+                    hubFromCache = fromCache,
+                    hubLoading = false,
+                    hubError = null
+                )
+            }
+        }
+    }
+
+    fun syncHub() {
+        if (_state.value.hubSyncing) return
         synchronized(lock) {
-            _state.value = _state.value.copy(hubLoading = true, hubOfflineMessage = null)
+            _state.value = _state.value.copy(
+                hubSyncing = true,
+                hubMessage = null,
+                hubError = null
+            )
         }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { hubRepository.load() }
+                runCatching { hubRepository.sync() }
             }
-            val hub = result.getOrNull()
-            val offlineMessage = when (hub) {
-                is PluginHubResult.Offline -> PluginLogSanitizer.sanitize(hub.message)
-                is PluginHubResult.Failed -> PluginLogSanitizer.sanitize(hub.message)
-                is PluginHubResult.Available -> null
-                null -> PluginLogSanitizer.sanitize(
-                    result.exceptionOrNull()?.message ?: "Plugin Hub is not available in this build yet."
-                )
-            }
+            val outcome = result.getOrNull()
             synchronized(lock) {
-                _state.value = _state.value.copy(
-                    hubLoading = false,
-                    hubOfflineMessage = offlineMessage?.ifBlank { null }
-                )
+                val current = _state.value
+                _state.value = when (outcome) {
+                    is HubSyncOutcome.Success -> current.copy(
+                        hubSyncing = false,
+                        hubLoading = false,
+                        hubPlugins = outcome.snapshot.plugins,
+                        hubUpdated = outcome.snapshot.updated,
+                        hubFromCache = true,
+                        hubMessage = "Hub synced (${outcome.snapshot.plugins.size} plugins).",
+                        hubError = null
+                    )
+                    is HubSyncOutcome.Failure -> current.copy(
+                        hubSyncing = false,
+                        hubLoading = false,
+                        hubMessage = null,
+                        hubError = PluginLogSanitizer.sanitize(outcome.message)
+                    )
+                    null -> current.copy(
+                        hubSyncing = false,
+                        hubLoading = false,
+                        hubMessage = null,
+                        hubError = "Could not sync Plugin Hub."
+                    )
+                }
             }
         }
     }
@@ -496,6 +537,7 @@ class PluginsViewModel @Inject constructor(
                 persistedValues = if (secretKeys.isEmpty()) current.persistedValues else current.persistedValues - secretKeys
             )
         }
+        pluginSyncController.refresh()
     }
 
     private fun setEnabled(descriptor: PluginDescriptor, enabled: Boolean) {
@@ -505,6 +547,7 @@ class PluginsViewModel @Inject constructor(
             if (enabled) ids.add(descriptor.id) else ids.remove(descriptor.id)
             _state.value = _state.value.copy(enabledPluginIds = ids)
         }
+        pluginSyncController.refresh()
     }
 
     fun confirmConsent(dontShowAgainForHub: Boolean) {

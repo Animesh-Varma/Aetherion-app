@@ -67,6 +67,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.animeshvarma.aetherion.MainViewModel
 import androidx.compose.material3.Checkbox
+import dev.animeshvarma.aetherion.plugins.HubPluginEntry
 import dev.animeshvarma.aetherion.plugins.PendingPluginConsent
 import dev.animeshvarma.aetherion.plugins.PluginConsentAction
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
@@ -223,7 +224,7 @@ fun PluginsScreen(
                 )
             }
             when (selectedTab) {
-                TAB_HUB -> PluginHubTab(state = state)
+                TAB_HUB -> PluginHubTab(state = state, onSync = viewModel::syncHub)
                 else -> PluginInstalledTab(
                     state = state,
                     listState = installedListState,
@@ -718,6 +719,7 @@ private fun permissionItems(plugin: PluginDescriptor): List<String> {
             "notes.create" -> "Create or replace your Note"
             "notes.delete" -> "Delete your Note"
             "profile.read" -> "View profiles you can open"
+            "media.read" -> "See what's playing on this device"
             else -> "Action: $action"
         }
     }
@@ -765,49 +767,190 @@ private fun PermissionBullet(text: String) {
 
 @Composable
 private fun PluginHubTab(
-    state: PluginsUiState
+    state: PluginsUiState,
+    onSync: () -> Unit
 ) {
-    Box(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
+            .semantics { contentDescription = "plugin-hub-list" },
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = "plugin-hub-offline" }
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+        item(key = "hub_header") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow
             ) {
-                Text(
-                    text = "Plugin Hub",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(8.dp))
-                if (state.hubLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Text("Checking the Hub…")
-                } else {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Plugin Hub",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val sourceLabel = when {
+                                state.hubFromCache -> "Cached metadata"
+                                else -> "Bundled snapshot"
+                            }
+                            val updated = state.hubUpdated.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                            Text(
+                                text = "$sourceLabel$updated · manifest + README only",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSync,
+                            enabled = !state.hubSyncing,
+                            modifier = Modifier.semantics {
+                                contentDescription = "plugin-hub-sync"
+                            }
+                        ) {
+                            if (state.hubSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Syncing…")
+                            } else {
+                                Text("Sync")
+                            }
+                        }
+                    }
                     Text(
-                        text = "Plugin Hub is not available in this build yet. " +
-                            "It will list Hub-reviewed plugins with authoritative manifests when it is online.",
+                        text = "Hub plugins come from the public Aetherion-hub metadata feed. " +
+                            "Syncing downloads manifests and READMEs only, never plugin code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    state.hubMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    state.hubError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+        if (state.hubLoading) {
+            item(key = "hub_loading") {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+        } else if (state.hubPlugins.isEmpty()) {
+            item(key = "hub_empty") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Text(
+                        text = "No Hub metadata cached yet. Tap Sync when online.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        modifier = Modifier.padding(16.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
+                }
+            }
+        } else {
+            items(items = state.hubPlugins, key = { it.id }) { entry ->
+                HubPluginCard(entry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HubPluginCard(entry: HubPluginEntry) {
+    val manifest = entry.manifest
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "hub-plugin:${entry.id}" },
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = manifest.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "v${manifest.version}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
                     Text(
-                        text = "Bundled plugins are managed in the Installed tab.",
+                        text = "Hub reviewed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (manifest.publisher.isNotBlank()) {
+                Text(
+                    text = "by ${manifest.publisher}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (manifest.description.isNotBlank()) {
+                Text(
+                    text = manifest.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (entry.readme.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Text(
+                        text = entry.readme.trim(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             }

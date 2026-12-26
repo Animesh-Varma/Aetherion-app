@@ -2,13 +2,18 @@ package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.animeshvarma.aetherion.media.NowPlayingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,9 +21,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Host-side periodic auto-run for plugins whose authoritative manifest declares a
- * background_sync_seconds cadence (currently Euterpe, every 7s). The loop lives while the app
- * process is alive; foreground-only plugins are never auto-run.
+ * Event-driven media triggers + low-frequency fallback poll for plugins whose authoritative
+ * manifest declares background_sync_seconds (Euterpe: 60s Last.fm fallback; local media changes
+ * trigger immediately via NowPlayingState without network polling). Runs while the app process
+ * is alive and is kept alive in the background by PluginSyncService when eligible.
  */
 @Singleton
 class PluginAutoSync @Inject constructor(
@@ -28,54 +34,111 @@ class PluginAutoSync @Inject constructor(
     private val secretStore: PluginSecretStore,
     private val manifestRepository: PluginManifestRepository,
     private val pluginFiles: PluginFiles,
-    private val logCenter: PluginLogCenter
+    private val logCenter: PluginLogCenter,
+    private val nowPlayingState: NowPlayingState
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
-    private val busy = AtomicBoolean(false)
+    private val mutex = Mutex()
     private val lastRun = ConcurrentHashMap<String, Long>()
+    @Volatile private var cachedPlugins: List<PluginDescriptor> = emptyList()
+    @Volatile private var lastDiscoveryAt: Long = 0L
+    @Volatile private var deviceMediaObserved = false
+    private var idleJob: Job? = null
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
         scope.launch {
+            nowPlayingState.track.collect { track ->
+                if (track != null && track.playing) {
+                    deviceMediaObserved = true
+                    idleJob?.cancel()
+                    idleJob = null
+                    runMediaTriggered(idleCheck = false)
+                } else if (deviceMediaObserved) {
+                    // Give the listener 2 minutes to resume before switching the Note to idle.
+                    if (idleJob?.isActive != true) {
+                        idleJob = scope.launch {
+                            delay(IDLE_GRACE_MS)
+                            if (nowPlayingState.track.value?.playing != true) {
+                                runMediaTriggered(idleCheck = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        scope.launch {
             while (isActive) {
-                delay(1_000)
-                tick()
+                delay(FALLBACK_CHECK_MS)
+                runFallbackTick()
             }
         }
     }
 
-    private suspend fun tick() {
-        if (!busy.compareAndSet(false, true)) return
-        try {
-            val discovered = PluginRuntime.listPlugins(context)
-            val plugins = manifestRepository.resolveAll(discovered)
-            val now = System.currentTimeMillis()
-            for (descriptor in plugins) {
-                val intervalSeconds = descriptor.backgroundSyncSeconds
-                if (intervalSeconds <= 0 || !descriptor.permissions.backgroundWork) continue
-                if (descriptor.isUnofficial) continue // authoritative manifests only
-                if (store.isDeleted(descriptor.id) || !store.isEnabled(descriptor.id)) continue
-                if (!store.hasConsent(
-                        descriptor.id,
-                        descriptor.version,
-                        descriptor.hash,
-                        descriptor.permissions
-                    )
-                ) continue
-                val last = lastRun[descriptor.id] ?: 0L
-                if (now - last < intervalSeconds * 1000L) continue
-                lastRun[descriptor.id] = now
-                runAuto(descriptor)
+    fun refreshPlugins() {
+        lastDiscoveryAt = 0L
+    }
+
+    private suspend fun descriptors(force: Boolean = false): List<PluginDescriptor> {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastDiscoveryAt < DISCOVERY_CACHE_MS && cachedPlugins.isNotEmpty()) {
+            return cachedPlugins
+        }
+        val discovered = PluginRuntime.listPlugins(context)
+        val plugins = manifestRepository.resolveAll(discovered)
+        cachedPlugins = plugins
+        lastDiscoveryAt = now
+        return plugins
+    }
+
+    private fun isEligible(descriptor: PluginDescriptor): Boolean =
+        descriptor.backgroundSyncSeconds > 0 &&
+            descriptor.permissions.backgroundWork &&
+            !descriptor.isUnofficial &&
+            !store.isDeleted(descriptor.id) &&
+            store.isEnabled(descriptor.id) &&
+            store.hasConsent(
+                descriptor.id,
+                descriptor.version,
+                descriptor.hash,
+                descriptor.permissions
+            )
+
+    private suspend fun runMediaTriggered(idleCheck: Boolean) {
+        mutex.withLock {
+            runCatching {
+                val plugins = descriptors()
+                for (descriptor in plugins) {
+                    if (!isEligible(descriptor)) continue
+                    if ("media.read" !in descriptor.permissions.actions.map { it.lowercase() }) continue
+                    lastRun[descriptor.id] = System.currentTimeMillis()
+                    runAuto(descriptor, idleCheck)
+                }
             }
-        } catch (_: Throwable) {
-            // Keep the loop alive; the next tick retries.
-        } finally {
-            busy.set(false)
         }
     }
 
-    private suspend fun runAuto(descriptor: PluginDescriptor) {
+    private suspend fun runFallbackTick() {
+        mutex.withLock {
+            runCatching {
+                val plugins = descriptors()
+                val now = System.currentTimeMillis()
+                for (descriptor in plugins) {
+                    if (!isEligible(descriptor)) continue
+                    val mediaPlugin = "media.read" in descriptor.permissions.actions.map { it.lowercase() }
+                    // While local media is in control, don't let the fallback feed override idle/track state.
+                    if (mediaPlugin && deviceMediaObserved) continue
+                    val last = lastRun[descriptor.id] ?: 0L
+                    if (now - last < descriptor.backgroundSyncSeconds * 1000L) continue
+                    lastRun[descriptor.id] = now
+                    runAuto(descriptor, idleCheck = false)
+                }
+            }
+        }
+    }
+
+    private suspend fun runAuto(descriptor: PluginDescriptor, idleCheck: Boolean) {
         runCatching {
             val schema = PluginRuntime.loadUi(context, descriptor.module)
             val persisted = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
@@ -93,9 +156,11 @@ class PluginAutoSync @Inject constructor(
                 }
             }
             val base = PluginJson.optionsPayload(schema, persisted, emptyMap())
-            val options = kotlinx.serialization.json.JsonObject(
-                base + ("_auto_sync" to JsonPrimitive(true))
+            val extra = mutableMapOf<String, kotlinx.serialization.json.JsonElement>(
+                "_auto_sync" to JsonPrimitive(true)
             )
+            if (idleCheck) extra["_idle_check"] = JsonPrimitive(true)
+            val options = JsonObject(base + extra)
             PluginRuntime.runPlugin(
                 context = context,
                 moduleName = descriptor.module,
@@ -115,5 +180,11 @@ class PluginAutoSync @Inject constructor(
         }.onFailure {
             logCenter.append(descriptor.title, "Auto-update failed.")
         }
+    }
+
+    companion object {
+        private const val DISCOVERY_CACHE_MS = 60_000L
+        private const val FALLBACK_CHECK_MS = 15_000L
+        private const val IDLE_GRACE_MS = 120_000L
     }
 }
