@@ -3,7 +3,7 @@
 This app bundles a snapshot of `Aetherion-SDK` for the Plugins UI and native action contract.
 
 - Source repository: `Animesh-Varma/Aetherion-SDK`
-- Pinned commit: `8846d3b`
+- Pinned commit: `15c6721`
 - Synced files:
   - `app/src/main/python/aetherion/**` (Python package, excluding `__pycache__`)
   - `app/src/main/python/plugins/profile_viewer.py`, `plugins/set_note.py`,

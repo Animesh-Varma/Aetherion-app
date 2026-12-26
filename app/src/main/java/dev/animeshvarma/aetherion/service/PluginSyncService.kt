@@ -67,12 +67,13 @@ class PluginSyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        createChannel()
+        // Always enter foreground first so a startForegroundService() call never misses its window.
+        startForeground(NOTIFICATION_ID, buildNotification())
         if (!eligibility.eligible()) {
             stopSelf()
             return
         }
-        createChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
         autoSync.start()
     }
 
@@ -81,8 +82,15 @@ class PluginSyncService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        startForeground(NOTIFICATION_ID, buildNotification())
         autoSync.start()
         return START_STICKY
+    }
+
+    // Android 15+ limits dataSync foreground services (6h/24h); stop cleanly when timed out.
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

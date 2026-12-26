@@ -85,6 +85,7 @@ USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _AUTO_REFRESH_SECONDS = 6 * 60 * 60
 _LAST_AUTO_SIGNATURE: Optional[str] = None
 _LAST_AUTO_AT: float = 0.0
+_LAST_LOCAL_TRACK: Optional[tuple] = None
 LASTFM_FEED_BASE = "https://lfm.xiffy.nl/"
 VISIBILITIES = {
     "friends": "FRIENDS",
@@ -284,6 +285,10 @@ def _format_text(template: str, track: Dict[str, str]) -> str:
     return " ".join(text.split()).strip()
 
 
+def _normalize_track_part(raw: Any) -> str:
+    return " ".join(str(raw or "").lower().replace("’", "'").split())
+
+
 def run(
     sdk: Any,
     options: Dict[str, Any],
@@ -372,6 +377,34 @@ def run(
             if not text and gif is None:
                 raise ValueError("Add idle text or pick an idle GIF.")
             color_intent = style if style is not None else ("gif" if gif is not None else "default")
+
+        global _LAST_LOCAL_TRACK
+        if source == "device" and track is not None:
+            _LAST_LOCAL_TRACK = (
+                _normalize_track_part(track.get("title", "")),
+                _normalize_track_part(track.get("artist", "")),
+            )
+        elif (
+            auto_sync
+            and source == "lastfm"
+            and track is not None
+            and _LAST_LOCAL_TRACK is not None
+            and (
+                _normalize_track_part(track.get("title", "")),
+                _normalize_track_part(track.get("artist", "")),
+            ) == _LAST_LOCAL_TRACK
+        ):
+            # The public feed still shows the last track that was played locally; keep the idle note.
+            return {
+                "ok": True,
+                "action": "notes.create",
+                "status": "SUCCESS",
+                "message": "Ignoring previously played local track.",
+                "skipped": True,
+                "has_music": False,
+                "has_gif": False,
+                "playing": True,
+            }
 
         signature_payload = {
             "username": username,

@@ -43,7 +43,7 @@ class PluginAutoSync @Inject constructor(
     private val lastRun = ConcurrentHashMap<String, Long>()
     @Volatile private var cachedPlugins: List<PluginDescriptor> = emptyList()
     @Volatile private var lastDiscoveryAt: Long = 0L
-    @Volatile private var deviceMediaObserved = false
+    @Volatile private var mediaState = MediaSyncState()
     private var idleJob: Job? = null
 
     fun start() {
@@ -51,19 +51,24 @@ class PluginAutoSync @Inject constructor(
         scope.launch {
             nowPlayingState.track.collect { track ->
                 if (track != null && track.playing) {
-                    deviceMediaObserved = true
+                    mediaState = MediaSyncPolicy.onPlaying()
                     idleJob?.cancel()
                     idleJob = null
                     runMediaTriggered(idleCheck = false)
-                } else if (deviceMediaObserved) {
-                    // Give the listener 2 minutes to resume before switching the Note to idle.
-                    if (idleJob?.isActive != true) {
+                } else {
+                    val next = MediaSyncPolicy.onNotPlaying(mediaState)
+                    if (next.idleScheduled && idleJob?.isActive != true) {
+                        mediaState = next
+                        // Give local playback 2 minutes to resume before switching the Note to idle.
                         idleJob = scope.launch {
                             delay(IDLE_GRACE_MS)
                             if (nowPlayingState.track.value?.playing != true) {
                                 runMediaTriggered(idleCheck = true)
+                                mediaState = MediaSyncPolicy.afterIdleCheck()
                             }
                         }
+                    } else {
+                        mediaState = next
                     }
                 }
             }
@@ -127,8 +132,7 @@ class PluginAutoSync @Inject constructor(
                 for (descriptor in plugins) {
                     if (!isEligible(descriptor)) continue
                     val mediaPlugin = "media.read" in descriptor.permissions.actions.map { it.lowercase() }
-                    // While local media is in control, don't let the fallback feed override idle/track state.
-                    if (mediaPlugin && deviceMediaObserved) continue
+                    if (!MediaSyncPolicy.fallbackAllowed(mediaState, mediaPlugin)) continue
                     val last = lastRun[descriptor.id] ?: 0L
                     if (now - last < descriptor.backgroundSyncSeconds * 1000L) continue
                     lastRun[descriptor.id] = now

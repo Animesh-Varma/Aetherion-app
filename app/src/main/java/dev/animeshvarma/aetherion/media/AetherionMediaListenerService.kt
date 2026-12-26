@@ -32,6 +32,11 @@ class AetherionMediaListenerService : NotificationListenerService() {
         if (sbn == null || isMediaNotification(sbn.notification)) refresh()
     }
 
+    override fun onListenerDisconnected() {
+        nowPlayingState.update(null)
+        super.onListenerDisconnected()
+    }
+
     override fun onDestroy() {
         nowPlayingState.update(null)
         super.onDestroy()
