@@ -92,6 +92,17 @@ class PluginAutoSync @Inject constructor(
 
     fun refreshPlugins() {
         lastDiscoveryAt = 0L
+        // A plugin enabled while a local track is already playing must update immediately.
+        scope.launch {
+            val track = nowPlayingState.track.value
+            if (track != null && track.playing) {
+                mediaGeneration.incrementAndGet()
+                mediaState = MediaSyncPolicy.onPlaying()
+                idleJob?.cancel()
+                idleJob = null
+                runMediaTriggered(idleCheck = false)
+            }
+        }
     }
 
     private suspend fun descriptors(force: Boolean = false): List<PluginDescriptor> {
