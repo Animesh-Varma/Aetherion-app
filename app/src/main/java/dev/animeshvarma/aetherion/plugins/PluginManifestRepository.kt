@@ -1,7 +1,6 @@
 package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
-import kotlinx.serialization.encodeToString
 
 /**
  * Builds display descriptors from authoritative manifests only:
@@ -20,30 +19,37 @@ class PluginManifestRepository(
             val raw = context.assets.open(BUNDLED_MANIFEST_ASSET).bufferedReader().use { it.readText() }
             PluginJson.parseManifestFile(raw).plugins
         }.getOrNull().orEmpty().filter { manifest ->
-            validManifest(manifest) && manifest.source == "built-in" && !manifest.hubReviewed
+            validManifest(manifest) && manifest.source == "built-in" && !manifest.hubReviewed && manifest.module.startsWith("plugins.")
         }
     }
 
     suspend fun resolveAll(discovered: List<DiscoveredPlugin>): List<PluginDescriptor> {
         val result = mutableListOf<PluginDescriptor>()
+        val reservedIds = bundled.map { it.id }.toSet()
+        val usedIds = mutableSetOf<String>()
         for (item in discovered) {
             if (item.module.startsWith("custom.")) {
                 val hash = pluginFiles.customFileHash(item.module) ?: continue
                 val hubManifest = runCatching {
                     hubRegistry.resolve(item.module, hash)
                 }.getOrNull()?.takeIf { manifest ->
-                    validManifest(manifest) &&
-                        manifest.module == item.module &&
-                        manifest.hubReviewed &&
-                        manifest.hash.equals(hash, ignoreCase = true)
+                    isAuthoritativeHubManifest(
+                        manifest = manifest,
+                        module = item.module,
+                        bundleHash = hash,
+                        reservedIds = reservedIds
+                    ) && manifest.id !in usedIds
                 }
                 if (hubManifest != null) {
+                    usedIds += hubManifest.id
                     result += hubManifest.toDescriptor(source = "hub", hubReviewed = true)
                 } else {
+                    val moduleId = item.module
+                    if (!usedIds.add(moduleId)) continue
                     result += unofficialDescriptor(
                         staged = StagedPluginImport(
-                            moduleName = item.module,
-                            stem = pluginFiles.customStem(item.module),
+                            moduleName = moduleId,
+                            stem = pluginFiles.customStem(moduleId),
                             extension = "file",
                             tempFile = java.io.File("/dev/null"),
                             hash = hash
@@ -53,6 +59,7 @@ class PluginManifestRepository(
                 }
             } else {
                 val manifest = bundled.firstOrNull { it.module == item.module } ?: continue
+                if (!usedIds.add(manifest.id)) continue
                 result += manifest.toDescriptor(source = "built-in", hubReviewed = false)
             }
         }
@@ -101,18 +108,38 @@ class PluginManifestRepository(
         permissions = permissions
     )
 
-    private fun validManifest(manifest: PluginManifest): Boolean {
-        if (!PLUGIN_ID_PATTERN.matches(manifest.id)) return false
-        if (!MODULE_PATTERN.matches(manifest.module)) return false
-        if (manifest.title.isBlank() || manifest.version.isBlank()) return false
-        if (manifest.publisher.isBlank()) return false
-        if (manifest.hash.isBlank()) return false
-        return true
-    }
-
     companion object {
         const val BUNDLED_MANIFEST_ASSET = "plugins_manifest.json"
         private val PLUGIN_ID_PATTERN = Regex("^[A-Za-z0-9_.-]{1,64}$")
-        private val MODULE_PATTERN = Regex("^plugins\\.[A-Za-z_][A-Za-z0-9_]{0,63}$")
+        private val MODULE_PATTERN = Regex("^(plugins|custom)\\.[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+        fun validManifest(manifest: PluginManifest): Boolean {
+            if (!PLUGIN_ID_PATTERN.matches(manifest.id)) return false
+            if (!MODULE_PATTERN.matches(manifest.module)) return false
+            if (manifest.title.isBlank() || manifest.version.isBlank()) return false
+            if (manifest.publisher.isBlank()) return false
+            if (manifest.hash.isBlank()) return false
+            return true
+        }
+
+        /**
+         * Sanity checks before trusting a Hub manifest. The Hub registry hook is responsible for
+         * authoritative fetch/hash/signature/allowlist verification; signature/allowlist
+         * verification is not implemented while the Hub is offline.
+         */
+        internal fun isAuthoritativeHubManifest(
+            manifest: PluginManifest,
+            module: String,
+            bundleHash: String,
+            reservedIds: Set<String>
+        ): Boolean {
+            if (!validManifest(manifest)) return false
+            if (manifest.source != "hub") return false
+            if (!manifest.hubReviewed) return false
+            if (manifest.module != module) return false
+            if (!manifest.hash.equals(bundleHash, ignoreCase = true)) return false
+            if (manifest.id in reservedIds) return false
+            return true
+        }
     }
 }

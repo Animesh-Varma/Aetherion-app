@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +93,14 @@ fun PluginsScreen(
     }
     var pendingDelete by remember { mutableStateOf<PluginDescriptor?>(null) }
     var showImportWarning by remember { mutableStateOf(false) }
+
+    state.pendingConsent?.let { pending ->
+        PluginConsentDialog(
+            pending = pending,
+            onConfirm = { dontShowAgain -> viewModel.confirmConsent(dontShowAgain) },
+            onCancel = viewModel::cancelConsent
+        )
+    }
 
     val selectedPlugin = state.selectedPluginId?.let { id ->
         state.plugins.firstOrNull { it.id == id }
@@ -133,7 +145,7 @@ fun PluginsScreen(
                         if (plugin.module.startsWith("custom.")) {
                             "The imported plugin file will be deleted."
                         } else {
-                            "Built-in plugins require a reinstall to restore after removal."
+                            "Built-in plugins stay hidden until you use Restore hidden built-ins or clear app data. Reinstalling alone will not restore them."
                         }
                 )
             },
@@ -158,7 +170,9 @@ fun PluginsScreen(
             text = {
                 Text(
                     "Custom plugins run inside Aetherion's Python runtime with the same app permissions. " +
-                        "Only add plugin files you trust. Choose a .py or .pyc file with valid plugin metadata."
+                        "Only add plugin files you trust. Choose a .py file defining top-level build_ui() and " +
+                        "run() functions. Its own metadata constants are not trusted; scopes are read statically " +
+                        "and shown on the consent sheet."
                 )
             },
             confirmButton = {
@@ -172,14 +186,6 @@ fun PluginsScreen(
             dismissButton = {
                 TextButton(onClick = { showImportWarning = false }) { Text("Cancel") }
             }
-        )
-    }
-
-    state.pendingConsent?.let { pending ->
-        PluginConsentDialog(
-            pending = pending,
-            onConfirm = { dontShowAgain -> viewModel.confirmConsent(dontShowAgain) },
-            onCancel = viewModel::cancelConsent
         )
     }
 
@@ -225,6 +231,7 @@ fun PluginsScreen(
                     onToggle = viewModel::requestTogglePlugin,
                     onOpen = viewModel::requestOpenPlugin,
                     onAddPlugin = { showImportWarning = true },
+                    onRestoreBuiltIns = viewModel::restoreBuiltInPlugins,
                     onDeletePlugin = { plugin -> pendingDelete = plugin }
                 )
             }
@@ -240,6 +247,7 @@ private fun PluginInstalledTab(
     onToggle: (String, Boolean) -> Unit,
     onOpen: (String) -> Unit,
     onAddPlugin: () -> Unit,
+    onRestoreBuiltIns: () -> Unit,
     onDeletePlugin: (PluginDescriptor) -> Unit
 ) {
     when {
@@ -271,6 +279,19 @@ private fun PluginInstalledTab(
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Add plugin")
+                    }
+                }
+                if (state.hiddenBuiltInCount > 0) {
+                    item(key = "restore_builtins") {
+                        TextButton(
+                            onClick = onRestoreBuiltIns,
+                            enabled = !state.running,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = "plugins-restore-builtins" }
+                        ) {
+                            Text("Restore hidden built-ins (${state.hiddenBuiltInCount})")
+                        }
                     }
                 }
                 state.pluginMessage?.let { message ->
@@ -460,9 +481,13 @@ private fun PluginInstalledCard(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
-                        .clickable(enabled = togglingEnabled) { onToggle(!enabled) }
+                        .clickable(
+                            enabled = togglingEnabled,
+                            role = Role.Button
+                        ) { onToggle(!enabled) }
                         .semantics {
                             contentDescription = "plugin-status-toggle:${plugin.id}"
+                            stateDescription = if (enabled) "Enabled" else "Disabled"
                         }
                 ) {
                     Text(
@@ -533,7 +558,7 @@ private fun PluginConsentDialog(
     onCancel: () -> Unit
 ) {
     val plugin = pending.descriptor
-    var dontShowAgain by remember { mutableStateOf(false) }
+    var dontShowAgain by remember(pending) { mutableStateOf(false) }
     val title = when (pending.action) {
         PluginConsentAction.INSTALL -> "Install ${plugin.title}?"
         PluginConsentAction.ENABLE -> "Enable ${plugin.title}?"
@@ -543,7 +568,10 @@ private fun PluginConsentDialog(
         onDismissRequest = onCancel,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 ConsentLine("Title", plugin.title)
                 ConsentLine("Version", if (plugin.isUnofficial) "Unverified" else plugin.version)
                 ConsentLine("Publisher", if (plugin.isUnofficial) "Unverified" else plugin.publisher)
@@ -582,14 +610,22 @@ private fun PluginConsentDialog(
                     )
                 }
                 if (plugin.hubReviewed) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { dontShowAgain = !dontShowAgain },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Checkbox(
                             checked = dontShowAgain,
                             onCheckedChange = { dontShowAgain = it }
                         )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Don't show this again for Hub plugin installs/updates",
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Don't show this again for this Hub plugin's updates " +
+                                "while its scopes stay the same (new Hub installs still ask)",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }

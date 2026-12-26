@@ -66,6 +66,22 @@ object PluginPersistenceCodec {
     fun isPersistable(field: PluginUiField): Boolean =
         field.persistent && !isEphemeralField(field)
 
+    /** Obvious credential-style field names must not be silently saved as plain settings. */
+    fun isSensitiveKey(key: String): Boolean {
+        val normalized = key.lowercase().filter { it.isLetterOrDigit() }
+        return SENSITIVE_KEY_PARTS.any { normalized.contains(it) }
+    }
+
+    private val SENSITIVE_KEY_PARTS = listOf(
+        "apikey",
+        "accesskey",
+        "secret",
+        "token",
+        "password",
+        "passwd",
+        "credential"
+    )
+
     fun isValidValue(field: PluginUiField, value: JsonElement): Boolean {
         if (PluginJson.isEphemeralType(field.type)) {
             return value is JsonObject || value is JsonNull

@@ -89,7 +89,7 @@ fun ViewedProfileScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back to scripts"
+                            contentDescription = "Back to plugin settings"
                         )
                     }
                 },

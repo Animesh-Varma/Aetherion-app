@@ -4,10 +4,15 @@ Loaded by Kotlin via ``Python.getInstance().getModule("aetherion_host")``.
 All values crossing the boundary are JSON strings so the contract stays simple
 and both sides stay testable without the other runtime.
 
+Discovery and import inspection are **static** (file names + AST) and never import or execute
+custom plugin code. Plugin modules are imported only by ``build_ui``/``run`` after the host has
+obtained consent and the plugin is enabled.
+
 Boundary objects supplied by Kotlin (Chaquopy represents them as Java objects):
   * ``bridge``    : has ``send(request_json: str) -> response_json: str``
   * ``log_sink``  : has ``log(message: str) -> None``
 """
+import ast
 import importlib
 import importlib.util
 import json
@@ -45,6 +50,43 @@ class _HostTransport(BaseTransport):
         if not isinstance(response, dict):
             raise ValueError("host transport response must be a JSON object")
         return response
+
+
+def _empty_permissions() -> Dict[str, Any]:
+    return {
+        "actions": [],
+        "network_domains": [],
+        "storage": False,
+        "secrets": [],
+    }
+
+
+def _normalize_permissions(raw: Any) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("PLUGIN_PERMISSIONS must be a dict")
+
+    def string_list(key: str) -> List[str]:
+        value = raw.get(key, [])
+        if not isinstance(value, list):
+            raise ValueError(f"PLUGIN_PERMISSIONS.{key} must be a list")
+        result: List[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError(f"PLUGIN_PERMISSIONS.{key} entries must be strings")
+            text = item.strip()
+            if text and text not in result:
+                result.append(text)
+        return result
+
+    storage = raw.get("storage", False)
+    if not isinstance(storage, bool):
+        raise ValueError("PLUGIN_PERMISSIONS.storage must be a bool")
+    return {
+        "actions": string_list("actions"),
+        "network_domains": [item.lower() for item in string_list("network_domains")],
+        "storage": storage,
+        "secrets": string_list("secrets"),
+    }
 
 
 def _bundled_plugin_modules() -> List[str]:
@@ -97,7 +139,25 @@ def _custom_plugin_modules() -> List[str]:
     return sorted(CUSTOM_PREFIX + stem for stem in stems)
 
 
+def _custom_plugin_path(module_name: str) -> Optional[str]:
+    if not module_name.startswith(CUSTOM_PREFIX) or not _CUSTOM_DIR:
+        return None
+    short = module_name.split(".", 1)[1]
+    if not _MODULE_NAME.match(short):
+        return None
+    for extension in (".py", ".pyc"):
+        path = os.path.join(_CUSTOM_DIR, short + extension)
+        if os.path.isfile(path):
+            return path
+    return None
+
+
 def _load_module(module_name: str) -> Any:
+    """Import a plugin module for build_ui()/run() only.
+
+    Callers must only invoke this after consent and while the plugin is enabled. Discovery and
+    inspection never call this.
+    """
     if module_name.startswith(PLUGIN_PACKAGE + "."):
         short = module_name.split(".", 1)[1]
         if not _MODULE_NAME.match(short):
@@ -109,70 +169,109 @@ def _load_module(module_name: str) -> Any:
         short = module_name.split(".", 1)[1]
         if not _MODULE_NAME.match(short):
             raise ValueError("invalid plugin module name")
-        for extension in (".py", ".pyc"):
-            path = os.path.join(_CUSTOM_DIR, short + extension)
-            if os.path.isfile(path):
-                spec = importlib.util.spec_from_file_location(module_name, path)
-                if spec is None or spec.loader is None:
-                    raise ValueError("cannot load custom plugin")
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                return module
-        raise ValueError("custom plugin not found")
+        path = _custom_plugin_path(module_name)
+        if not path:
+            raise ValueError("custom plugin not found")
+        spec = importlib.util.spec_from_file_location(module_name, path)
+        if spec is None or spec.loader is None:
+            raise ValueError("cannot load custom plugin")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
     raise ValueError("invalid plugin module name")
 
 
-def _declared_permissions(module: Any) -> Dict[str, Any]:
-    raw = getattr(module, "PLUGIN_PERMISSIONS", None)
-    if not isinstance(raw, dict):
-        raw = {}
+def _parse_plugin_source(path: str) -> ast.Module:
+    if not path.endswith(".py"):
+        raise ValueError("custom plugin inspection requires a .py source file")
+    try:
+        source = open(path, encoding="utf-8").read()
+    except Exception:
+        raise ValueError("cannot read plugin source")
+    try:
+        return ast.parse(source, filename=path)
+    except Exception:
+        raise ValueError("plugin source could not be parsed")
 
-    def string_list(key: str) -> List[str]:
-        value = raw.get(key, [])
-        if not isinstance(value, list):
-            return []
-        result = []
-        for item in value:
-            text = str(item).strip()
-            if text and text not in result:
-                result.append(text)
-        return result
 
-    return {
-        "actions": string_list("actions"),
-        "network_domains": [item.lower() for item in string_list("network_domains")],
-        "storage": bool(raw.get("storage", False)),
-        "secrets": string_list("secrets"),
+def _validate_plugin_ast(tree: ast.Module) -> None:
+    functions = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+    if "build_ui" not in functions:
+        raise ValueError("plugin must define a top-level build_ui() function")
+    if "run" not in functions:
+        raise ValueError("plugin must define a top-level run(sdk, options, log) function")
 
 
-def _plugin_entry(module_name: str, module: Any) -> Dict[str, Any]:
-    """Return only host-relevant discovery fields.
+def _static_permissions(tree: ast.Module) -> Dict[str, Any]:
+    """Extract a literal top-level PLUGIN_PERMISSIONS without executing plugin code."""
+    permissions: Dict[str, Any] = _empty_permissions()
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+            value = node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+            value = node.value
+        else:
+            continue
+        if not any(
+            isinstance(target, ast.Name) and target.id == "PLUGIN_PERMISSIONS"
+            for target in targets
+        ):
+            continue
+        try:
+            raw = ast.literal_eval(value)
+        except Exception:
+            raise ValueError("PLUGIN_PERMISSIONS must be a static literal")
+        permissions = _normalize_permissions(raw)
+    return permissions
 
-    Python module constants such as ``PLUGIN_TITLE``/``PLUGIN_AUTHOR``/``PLUGIN_VERSION`` are
-    never trusted by the app for display or verification. Authoritative metadata comes from the
-    app-owned bundled manifest or the Aetherion Hub manifest for that plugin bundle.
-    """
-    return {
-        "module": module_name,
-        "declared_permissions": _declared_permissions(module),
-    }
+
+def _inspect_python_file(path: str) -> Dict[str, Any]:
+    tree = _parse_plugin_source(path)
+    _validate_plugin_ast(tree)
+    return _static_permissions(tree)
 
 
 def list_plugins() -> str:
-    """Return discovered bundled and imported custom plugin modules as JSON."""
+    """Return discovered plugin modules without importing or executing plugin code.
+
+    Declared scopes for custom ``.py`` files come from static AST extraction of the literal
+    ``PLUGIN_PERMISSIONS`` assignment. Bundled plugin metadata/scopes come from the app-owned
+    manifest; their Python modules are imported only when opened/run after consent.
+    """
     plugins: List[Dict[str, Any]] = []
     seen = set()
-    for module_name in _bundled_plugin_modules() + _custom_plugin_modules():
+    for module_name in _bundled_plugin_modules():
         if module_name in seen:
             continue
+        seen.add(module_name)
+        plugins.append(
+            {"module": module_name, "declared_permissions": _empty_permissions()}
+        )
+    for module_name in _custom_plugin_modules():
+        if module_name in seen:
+            continue
+        path = _custom_plugin_path(module_name)
+        if not path:
+            continue
         try:
-            module = _load_module(module_name)
-            info = _plugin_entry(module_name, module)
+            if path.endswith(".py"):
+                permissions = _inspect_python_file(path)
+            else:
+                # Compiled custom modules need a sidecar/Hub manifest; never execute them
+                # for discovery. Scope-less until then.
+                permissions = _empty_permissions()
         except Exception:
             continue
         seen.add(module_name)
-        plugins.append(info)
+        plugins.append(
+            {"module": module_name, "declared_permissions": permissions}
+        )
     return json.dumps(plugins)
 
 
@@ -209,16 +308,11 @@ def run(module_name: str, options_json: str, bridge: Any, log_sink: Any) -> str:
 
 
 def inspect_plugin_file(path: str) -> str:
-    """Validate a staged plugin file and return only declared permissions (not trusted metadata)."""
+    """Validate a staged .py plugin statically and return only declared permissions.
+
+    Never imports or executes the plugin file; Python metadata constants are not read/trusted.
+    """
     if not path or not os.path.isfile(path):
         raise ValueError("plugin file not found")
-    spec = importlib.util.spec_from_file_location("custom_inspect", path)
-    if spec is None or spec.loader is None:
-        raise ValueError("cannot load plugin file")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    if not callable(getattr(module, "build_ui", None)):
-        raise ValueError("plugin must define build_ui()")
-    if not callable(getattr(module, "run", None)):
-        raise ValueError("plugin must define run(sdk, options, log)")
-    return json.dumps({"ok": True, "declared_permissions": _declared_permissions(module)})
+    permissions = _inspect_python_file(path)
+    return json.dumps({"ok": True, "declared_permissions": permissions})

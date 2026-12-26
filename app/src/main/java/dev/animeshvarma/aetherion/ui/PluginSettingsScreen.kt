@@ -84,6 +84,7 @@ import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginLogEntry
+import dev.animeshvarma.aetherion.plugins.PluginPersistenceCodec
 import dev.animeshvarma.aetherion.plugins.PluginRunApproval
 import dev.animeshvarma.aetherion.plugins.PluginStyleOption
 import dev.animeshvarma.aetherion.plugins.PluginUiField
@@ -335,7 +336,7 @@ fun PluginSettingsScreen(
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest
                             ) {
                                 Text(
-                                    text = "Plugin is disabled. Enable it in Installed to run.",
+                                    text = "Plugin is disabled. Go back and enable it in Installed to run.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(12.dp)
@@ -352,7 +353,8 @@ fun PluginSettingsScreen(
                             fieldKey = entry.key,
                             field = entry.value,
                             value = state.values[entry.key],
-                            isSecret = entry.key in plugin.permissions.secrets,
+                            isSecret = entry.key in plugin.permissions.secrets ||
+                                PluginPersistenceCodec.isSensitiveKey(entry.key),
                             enabled = fieldsEnabled,
                             mainViewModel = mainViewModel,
                             onChange = { value -> onUpdateField(entry.key, value) },

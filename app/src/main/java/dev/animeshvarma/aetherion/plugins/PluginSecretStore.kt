@@ -78,8 +78,10 @@ class PluginSecretStore(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    @Synchronized
     fun get(pluginId: String, key: String): String? = readMap(pluginId)[key]
 
+    @Synchronized
     fun set(pluginId: String, key: String, value: String?) {
         val map = readMap(pluginId).toMutableMap()
         if (value.isNullOrBlank()) {
@@ -90,10 +92,12 @@ class PluginSecretStore(
         writeMap(pluginId, map)
     }
 
+    @Synchronized
     fun removeAll(pluginId: String) {
         store.remove(storageKey(pluginId))
     }
 
+    @Synchronized
     fun keys(pluginId: String): Set<String> = readMap(pluginId).keys
 
     private fun readMap(pluginId: String): Map<String, String> {

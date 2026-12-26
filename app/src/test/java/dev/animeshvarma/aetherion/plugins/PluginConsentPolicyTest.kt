@@ -1,0 +1,108 @@
+package dev.animeshvarma.aetherion.plugins
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginConsentPolicyTest {
+
+    private val base = PluginPermissions(
+        actions = listOf("notes.create"),
+        networkDomains = listOf("ws.audioscrobbler.com"),
+        storage = true,
+        secrets = listOf("api_key")
+    )
+
+    @Test
+    fun unofficialSnapshotRequiresSameHashAndPermissionSignature() {
+        val grant = UnofficialConsentSnapshot(hash = "hash-a", permissions = base)
+        assertFalse(
+            PluginConsentPolicy.unofficialConsentRequired(grant, "hash-a", base)
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialConsentRequired(grant, "hash-b", base)
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialConsentRequired(
+                grant,
+                "hash-a",
+                base.copy(actions = base.actions + "notes.delete")
+            )
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialConsentRequired(null, "hash-a", base)
+        )
+    }
+
+    @Test
+    fun unofficialExpansionDetectsNewPermissions() {
+        val grant = UnofficialConsentSnapshot(hash = "hash-a", permissions = base)
+        assertFalse(PluginConsentPolicy.unofficialExpanded(grant, base))
+        assertTrue(
+            PluginConsentPolicy.unofficialExpanded(
+                grant,
+                base.copy(networkDomains = listOf("ws.audioscrobbler.com", "example.com"))
+            )
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialExpanded(
+                grant,
+                base.copy(secrets = listOf("api_key", "session_token"))
+            )
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialExpanded(
+                grant,
+                base.copy(storage = true).copy(actions = listOf("profile.read"))
+            )
+        )
+    }
+
+    @Test
+    fun hubOptOutNeverSkipsFirstConsentAndStillPromptsOnExpansion() {
+        // Brand-new Hub plugin: opt-out set from a previous plugin, no previous grant -> consent.
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = null,
+                hasStoredConsent = false,
+                currentPermissions = base
+            )
+        )
+        // Already-consented Hub plugin, unchanged scopes -> opt-out skips repeat consent.
+        assertFalse(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = base
+            )
+        )
+        // Expanded scopes re-prompt even with opt-out.
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = base.copy(actions = base.actions + "notes.delete")
+            )
+        )
+        // Without opt-out, stored consent still decides.
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = false,
+                previouslyGranted = base,
+                hasStoredConsent = false,
+                currentPermissions = base
+            )
+        )
+        assertFalse(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = false,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = base
+            )
+        )
+    }
+}

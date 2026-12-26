@@ -5,7 +5,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
 import java.security.MessageDigest
-import java.util.Locale
 
 data class StagedPluginImport(
     val moduleName: String,
@@ -35,10 +34,11 @@ class PluginFiles(private val context: Context) {
             ?: return PluginPrepareResult.Failure("Could not read that file name.")
         val match = FILE_PATTERN.matchEntire(fileName.trim())
             ?: return PluginPrepareResult.Failure(
-                "Choose a .py or .pyc plugin file whose name uses letters, digits and underscores."
+                "Choose a .py plugin file whose name uses letters, digits and underscores. " +
+                    "Compiled .pyc bundles need a Hub manifest."
             )
         val stem = match.groupValues[1]
-        val extension = match.groupValues[2].lowercase(Locale.ROOT)
+        val extension = "py"
         val dir = customDir
         val temp = File(dir, ".staging_$stem.$extension")
         try {
@@ -125,14 +125,17 @@ class PluginFiles(private val context: Context) {
         return a || b
     }
 
-    fun customFileHash(moduleName: String): String? {
+    fun customFilePath(moduleName: String): File? {
         if (!moduleName.startsWith(CUSTOM_PREFIX)) return null
         val stem = moduleName.removePrefix(CUSTOM_PREFIX)
         if (!MODULE_NAME_PATTERN.matches(stem)) return null
         val dir = customDir
-        val file = File(dir, "$stem.py").takeIf { it.isFile }
+        return File(dir, "$stem.py").takeIf { it.isFile }
             ?: File(dir, "$stem.pyc").takeIf { it.isFile }
-            ?: return null
+    }
+
+    fun customFileHash(moduleName: String): String? {
+        val file = customFilePath(moduleName) ?: return null
         return runCatching { sha256(file.readBytes()) }.getOrNull()
     }
 
@@ -169,7 +172,7 @@ class PluginFiles(private val context: Context) {
         const val CUSTOM_PREFIX = "custom."
         const val MAX_PLUGIN_BYTES = 2 * 1024 * 1024
         private val FILE_PATTERN = Regex(
-            "^([A-Za-z_][A-Za-z0-9_]{0,63})\\.(py|pyc)$",
+            "^([A-Za-z_][A-Za-z0-9_]{0,63})\\.py$",
             RegexOption.IGNORE_CASE
         )
         private val MODULE_NAME_PATTERN = Regex("^[A-Za-z_][A-Za-z0-9_]{0,63}$")

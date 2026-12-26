@@ -43,16 +43,18 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     available in this build" panel.
   - **Settings** opens each plugin's hosted UI; system Back and the top-bar Back behave the
     same, including nested Profile Viewer and picker dialogs.
-  - **Add plugin** imports a local `.py` or `.pyc` plugin file into app-private storage after
-    a warning and a consent sheet; custom plugins are not sandboxed.
+  - **Add plugin** imports a local `.py` plugin file into app-private storage after a warning
+    and a consent sheet; custom plugins are not sandboxed. Compiled `.pyc` bundles require an
+    authoritative Hub manifest and are not accepted by local Add plugin.
 - **Plugin metadata authority and labels**:
   - **Built-in** plugins are described only by the app-owned manifest
     (`app/src/main/assets/plugins_manifest.json`), including title, version, publisher,
     description, action labels and scopes.
   - **Hub-reviewed** plugins would use the authoritative manifest fetched from the Aetherion
-    Hub registry; the host checks the bundle SHA-256 against that manifest. The Hub is not
-    online in this build, so no plugin currently receives this label or can claim it by
-    editing Python constants.
+    Hub registry, requiring `source: "hub"`, `hub_reviewed: true`, matching module, bundle
+    SHA-256 and a unique ID that does not collide with built-ins. Signature/allowlist
+    verification is **not implemented yet**. The Hub is not online in this build, so no plugin
+    currently receives this label or can claim it by editing Python constants.
   - **Unofficial/custom** plugins show `Unofficial — at your own risk`, no publisher/version
     from Python constants, and the imported file's SHA-256 hash.
   - Labels are quiet inline text with accessibility descriptions, not colour-only ticks or
@@ -65,17 +67,31 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     Unverified), publisher (or Unverified), source, bundle SHA-256, and declared scopes
     (host actions, network domains, storage, secrets), with the in-process Python/no-sandbox
     warning and an unofficial-at-your-own-risk warning for non-Hub plugins.
-  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for Hub plugin
-    installs/updates"** checkbox. Unofficial/custom plugins never offer that opt-out, and
-    updates that expand permissions re-prompt.
+  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for this Hub
+    plugin's updates while its scopes stay the same"** checkbox. It only skips repeat consent
+    for that already-consented Hub plugin when its scopes are unchanged; brand-new Hub installs
+    always require consent. Unofficial/custom plugins never offer that opt-out, and any update
+    that expands permissions re-prompts.
   - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
     `profile.read`) and exact HTTPS network domains (`net.get_json`). Per-run write approval
     is separate and still required for notes writes.
+  - Discovery and import inspection never execute custom plugin code: module names come from
+    file listing, and scopes are read statically from the literal `PLUGIN_PERMISSIONS` in a
+    `.py` file with top-level `build_ui()`/`run()` definitions. A custom module is imported
+    only after explicit consent and while enabled; disabling it or changing its file/hash or
+    scopes requires fresh consent. For custom plugins the host enforces the consented scope
+    snapshot, not live self-reported scopes. Dynamic/non-literal `PLUGIN_PERMISSIONS` is
+    rejected.
   - Disabling or deleting a plugin revokes its consent/grant and removes its stored secrets
     and saved settings. Last.fm API keys use encrypted storage backed by Android Keystore
-    (AES-GCM), excluded from backup.
-- **Euterpe** (`euterpe`): the Last.fm scrobbling plugin named for the Greek Muse of music and
-  lyric poetry. Reads now-playing/recent tracks through an allowlisted external JSON client
+    (AES-GCM), excluded from backup; declared secret fields are masked. Obvious credential
+    field names that are not declared as secrets are masked and never persisted in plain
+    preferences.
+  - Deleting a built-in plugin hides it until **Restore hidden built-ins** is used or app data
+    is cleared; reinstalling over existing data does not restore it.
+- **Euterpe** (`euterpe`): the Last.fm now-playing/recent-tracks Notes plugin named for the
+  Greek Muse of music and lyric poetry. Reads now-playing/recent tracks through an allowlisted
+  external JSON client
   (`ws.audioscrobbler.com`) and updates a Note using a text template, optional Instagram
   music attachment, theme, and idle text/GIF/theme fallbacks. Requires the user's Last.fm API
   key and username; permissions are `notes.read`, `notes.create`,
@@ -115,10 +131,10 @@ Known limitations:
 - In-process Python plugins are **not sandboxed** and run with the app process's access;
   custom/unofficial plugins are used entirely at your own risk. Only add plugin files you
   trust.
-- The Aetherion Hub is empty/offline. There is no live Hub manifest fetch or signed
-  allowlist verification yet; the host interface and hash check are in place for when the
-  Hub/verification method is provided. All bundled plugins are labelled **Built-in**, never
-  **Hub reviewed**.
+- The Aetherion Hub is empty/offline. There is no live Hub manifest fetch, and no signature or
+  allowlist verification is implemented yet; only the interface, manifest sanity checks and
+  bundle hash check are in place for when the Hub/verification method is provided. All
+  bundled plugins are labelled **Built-in**, never **Hub reviewed**.
 - Last.fm external access needs a real API key for live testing; only a narrow HTTPS
   allowlist (`ws.audioscrobbler.com`) is reachable through the host network action.
 - No background daemon, scheduled automation, multi-account switching, or broad device coverage.
@@ -140,7 +156,7 @@ Aetherion-app
 Aetherion-SDK
 ├─ UI schema fields/pickers, action envelope contract
 ├─ Notes/Profile/Net modules, plugin metadata + PluginLogger
-└─ plugin_tools compile command → .pyc + manifest.json
+└─ plugin_tools compile command → .pyc + local manifest (Hub bundles)
 
 Aetherion-hub (future)
 └─ Authoritative plugin manifests + bundles for Hub-reviewed plugins (offline/empty)
@@ -181,9 +197,11 @@ Cronet. Signing/packaging for release remains pending.
    shows real read-only composer preloads before the note result.
 6. Toggle a plugin with the switch or by tapping the Enabled/Disabled status. First enable (or
    first plugin install) shows the consent sheet listing publisher, bundle SHA-256 and scopes;
-   only Hub-reviewed plugins offer "Don't show this again". Delete removes it from Installed
-   after confirmation and clears its consent/secrets. Add plugin shows the trust warning, lets
-   you pick a local `.py`/`.pyc`, then shows the unofficial-plugin consent sheet before install.
+   only Hub-reviewed plugins offer the persisted update opt-out. Delete removes it from
+   Installed after confirmation and clears its consent/secrets; use **Restore hidden built-ins**
+   to bring deleted built-ins back without clearing app data. Add plugin shows the trust
+   warning, lets you pick a local `.py`, then shows the unofficial-plugin consent sheet before
+   install; the file is only imported after you confirm.
 
 ## Security and privacy
 
