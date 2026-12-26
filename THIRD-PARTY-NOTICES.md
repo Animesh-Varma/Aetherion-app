@@ -14,7 +14,7 @@ authoritative list for a specific build; regenerate/verify this notice when depe
 - Source: <https://github.com/Animesh-Varma/Aetherion-SDK>
 - Location: `app/src/main/python/aetherion/` (snapshot version recorded in
   `app/src/main/python/VENDORED_SDK.txt`)
-- License: Apache License 2.0 (see SDK repository `LICENSE`)
+- License: GNU General Public License v3.0 or later (GPL-3.0-or-later; see SDK repository `LICENSE`)
 - Copyright: Animesh Varma
 
 ## Chromium / Cronet

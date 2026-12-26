@@ -341,7 +341,7 @@ the signed release APK and its SHA-256 checksum when publishing.
 Aetherion-app is licensed under **GPL-3.0-or-later**. Copyright (C) 2026 Animesh Varma. See
 [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party
 components; include the notices with redistributed binaries. The vendored Aetherion-SDK snapshot
-is Apache-2.0 and pinned in `app/src/main/python/VENDORED_SDK.txt`.
+is GPL-3.0-or-later and pinned in `app/src/main/python/VENDORED_SDK.txt`.
 
 ## Disclaimer
 
