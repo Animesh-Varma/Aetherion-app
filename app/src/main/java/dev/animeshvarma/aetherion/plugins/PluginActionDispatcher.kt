@@ -52,13 +52,15 @@ class PluginActionDispatcher(
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     },
     private val foregroundState: AppForegroundState,
-    private val mediaAccessProvider: () -> Boolean = { false }
+    private val mediaAccessProvider: () -> Boolean = { false },
+    private val persistenceStore: PluginPersistenceStore? = null
 ) {
     suspend fun handle(
         request: PluginActionRequest,
         permissions: PluginPermissions,
         approval: PluginRunApproval? = null,
-        hostLog: (String) -> Unit = {}
+        hostLog: (String) -> Unit = {},
+        pluginId: String? = null
     ): JsonObject {
         val action = request.action
         if (!permissions.backgroundWork && !foregroundState.isForeground()) {
@@ -97,6 +99,12 @@ class PluginActionDispatcher(
         }
         if (action == ACTION_MEDIA_NOW_PLAYING) {
             return handleMediaNowPlaying(request)
+        }
+        if (action == ACTION_MEMORY_SAVE) {
+            return handleMemorySave(request, pluginId)
+        }
+        if (action == ACTION_MEMORY_RETRIEVE) {
+            return handleMemoryRetrieve(request, pluginId)
         }
 
         val supported = action in SUPPORTED_NOTES_ACTIONS
@@ -243,6 +251,10 @@ class PluginActionDispatcher(
             buildJsonObject {
                 put("playing", JsonPrimitive(playing))
                 put("media_access", JsonPrimitive(mediaAccessProvider()))
+                put(
+                    "last_played_at_ms",
+                    nowPlayingState?.lastPlayedAtMs?.let { JsonPrimitive(it) } ?: JsonNull
+                )
                 if (playing && track != null) {
                     put(
                         "track",
@@ -287,6 +299,9 @@ class PluginActionDispatcher(
         payload: JsonObject,
         permissions: PluginPermissions
     ): Boolean {
+        if (action == ACTION_MEMORY_SAVE || action == ACTION_MEMORY_RETRIEVE) {
+            return permissions.storage
+        }
         if (action == ACTION_NET_GET_JSON || action == ACTION_NET_GET_TEXT) {
             val url = (payload["url"] as? JsonPrimitive)
                 ?.takeIf { it !is JsonNull && it.isString }
@@ -348,6 +363,47 @@ class PluginActionDispatcher(
         )
     }
 
+    private fun handleMemorySave(request: PluginActionRequest, pluginId: String?): JsonObject {
+        val store = persistenceStore
+            ?: return PluginJson.failedResponse(request.requestId, MEMORY_UNAVAILABLE_MESSAGE)
+        val id = pluginId?.takeIf { it.isNotBlank() }
+            ?: return PluginJson.failedResponse(request.requestId, MEMORY_UNAVAILABLE_MESSAGE)
+        val key = (request.payload["key"] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull && it.isString }
+            ?.contentOrNull
+            ?.takeIf { MEMORY_KEY_PATTERN.matches(it) }
+            ?: return PluginJson.failedResponse(request.requestId, "Invalid memory key.")
+        val value = request.payload["value"] ?: JsonNull
+        return if (store.saveMemory(id, key, value)) {
+            PluginJson.successResponse(
+                request.requestId,
+                buildJsonObject { put("saved", JsonPrimitive(true)) }
+            )
+        } else {
+            PluginJson.failedResponse(request.requestId, "Could not save plugin memory.")
+        }
+    }
+
+    private fun handleMemoryRetrieve(request: PluginActionRequest, pluginId: String?): JsonObject {
+        val store = persistenceStore
+            ?: return PluginJson.failedResponse(request.requestId, MEMORY_UNAVAILABLE_MESSAGE)
+        val id = pluginId?.takeIf { it.isNotBlank() }
+            ?: return PluginJson.failedResponse(request.requestId, MEMORY_UNAVAILABLE_MESSAGE)
+        val key = (request.payload["key"] as? JsonPrimitive)
+            ?.takeIf { it !is JsonNull && it.isString }
+            ?.contentOrNull
+            ?.takeIf { MEMORY_KEY_PATTERN.matches(it) }
+            ?: return PluginJson.failedResponse(request.requestId, "Invalid memory key.")
+        val value = store.retrieveMemory(id, key)
+        return PluginJson.successResponse(
+            request.requestId,
+            buildJsonObject {
+                put("value", value ?: JsonNull)
+                put("found", JsonPrimitive(value != null))
+            }
+        )
+    }
+
     private fun mapResult(requestId: String, result: NotesActionResult): JsonObject {
         if (!result.ok) {
             val message = result.error?.message ?: DEFAULT_FAILURE_MESSAGE
@@ -365,6 +421,10 @@ class PluginActionDispatcher(
         const val ACTION_NET_GET_JSON = "net.get_json"
         const val ACTION_NET_GET_TEXT = "net.get_text"
         const val ACTION_MEDIA_NOW_PLAYING = "media.now_playing"
+        const val ACTION_MEMORY_SAVE = "misc.memory_save"
+        const val ACTION_MEMORY_RETRIEVE = "misc.memory_retrieve"
+        const val MEMORY_UNAVAILABLE_MESSAGE = "Plugin storage is unavailable."
+        private val MEMORY_KEY_PATTERN = Regex("^[A-Za-z0-9_.-]{1,64}$")
         const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Plugins host yet"
         const val ACTION_NOT_PERMITTED_MESSAGE = "Action is not permitted for this plugin."
         const val FOREGROUND_ONLY_MESSAGE =
@@ -384,7 +444,9 @@ class PluginActionDispatcher(
                 ACTION_NOTES_FIND_MUSIC,
                 ACTION_NET_GET_JSON,
                 ACTION_NET_GET_TEXT,
-                ACTION_MEDIA_NOW_PLAYING
+                ACTION_MEDIA_NOW_PLAYING,
+                ACTION_MEMORY_SAVE,
+                ACTION_MEMORY_RETRIEVE
             )
     }
 }

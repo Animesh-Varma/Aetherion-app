@@ -148,7 +148,7 @@ The v0.0.1 preview includes:
   require Pro). That community feed has no now-playing field and lists the latest **scrobbled**
   track, so enabled fallback updates appear only after Last.fm scrobbles; live now-playing comes
   from the device media session. The manifest declares a **300-second (5-minute)** base fallback
-  interval; the host backs off adaptively (doubling up to 12×, 1 hour) when runs are idle/skipped
+  interval; the host backs off adaptively (doubling up to 12× the base — 1 hour for the default 5-minute base) when runs are idle/skipped
   and resets on a real update or local media event. It updates a Note with a text template,
   optional matching Instagram music (title + artist fuzzy matching), animated themes or normal
   colors, and idle text/GIF fallbacks including Text + GIF + theme. The idle GIF choice is stored
@@ -169,6 +169,21 @@ The v0.0.1 preview includes:
   `aetherion.plugin_tools check` is the SDK plugin self-check (metadata, literal permissions,
   `build_ui()`, `run()`); Euterpe's SDK tests cover every idle mode including GIF + theme + text.
   Euterpe is installed from the Hub on request like the other two v0.0.1 plugins.
+
+  `playing_text` supports `{title}`, `{artist}`, `{album}`. `idle_text` supports:
+
+| Variable | Examples | Meaning |
+|---|---|---|
+| `{last_listened_hm}` | `2 hours 15 mins`, `45 mins`, `1 hour 1 min`, `1 min` | Hours + minutes since last listened (singular-aware; under one hour shows minutes only). Unknown/no recorded timestamp → `never`. |
+| `{last_listened_mins}` | `135 mins`, `60 mins`, `1 min` | Total whole minutes since last listened. Unknown/no recorded timestamp → `never`. |
+
+  "Last listened" is persisted across plugin runs and app restarts via plugin-scoped `sdk.misc.memory_save`/`sdk.misc.memory_retrieve` (existing storage scope, capped, never logged). It updates when Euterpe observes a playing device track (observation time), uses the host's `media.now_playing` `last_played_at_ms` when local playback stops (actual stop time rather than track start), and uses the Last.fm feed `<pubDate>` when a recent track is found, else the current time. Unknown/no recorded timestamp renders `never`; text is recomputed on each run so auto-sync updates the Note when the rendered text changes.
+
+  `poll_minutes` (1 / 5 / 10 / 15 / 30 / 60 min dropdown, default **5 min**) controls only the Last.fm fallback network polling interval when live now-playing is unavailable and background auto-sync is opted in. The host reads the persisted setting as the fallback base interval, clamps it to 60–3600 seconds, and preserves adaptive exponential backoff (up to 12× base); the manifest's `background_sync_seconds: 300` stays the default base and consent-signature input. Local now-playing remains event-driven with **zero network polling**.
+  The host supports plugin-scoped `misc.memory_save`/`misc.memory_retrieve` under the existing
+  storage scope (keys/values capped, never logged, cleared on delete) and adds
+  `media.now_playing` fields `media_access` and `last_played_at_ms` (null/absent when unknown).
+
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.

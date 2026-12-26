@@ -20,8 +20,17 @@ class NowPlayingState @Inject constructor() {
     private val _track = MutableStateFlow<NowPlayingTrack?>(null)
     val track: StateFlow<NowPlayingTrack?> = _track.asStateFlow()
 
+    /** Epoch millis when local playback last transitioned from playing to stopped, if known. */
+    @Volatile
+    var lastPlayedAtMs: Long? = null
+        private set
+
     fun update(value: NowPlayingTrack?) {
-        if (_track.value != value) {
+        val previous = _track.value
+        if (previous?.playing == true && value?.playing != true) {
+            lastPlayedAtMs = System.currentTimeMillis()
+        }
+        if (previous != value) {
             _track.value = value
         }
     }

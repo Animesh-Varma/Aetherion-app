@@ -1428,7 +1428,8 @@ class PluginsViewModel @Inject constructor(
                                     request = request,
                                     approval = approval,
                                     hostLog = { message -> appendLog(message, pluginLabel) },
-                                    permissions = grantedPermissions
+                                    permissions = grantedPermissions,
+                                    pluginId = descriptor.id
                                 )
                             }
                         },

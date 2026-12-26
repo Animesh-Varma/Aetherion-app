@@ -66,6 +66,8 @@ object PluginPersistenceCodec {
 
     fun backgroundAutoKey(pluginId: String): String = "plugins.$pluginId.background_auto"
 
+    fun memoryKey(pluginId: String): String = "plugins.$pluginId.memory"
+
     fun isEphemeralField(field: PluginUiField): Boolean =
         PluginJson.isEphemeralType(field.type)
 
@@ -227,7 +229,45 @@ class PluginPersistenceStore(
         store.remove(PluginPersistenceCodec.enabledKey(pluginId))
         clearConsent(pluginId)
         store.remove(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId))
+        store.remove(PluginPersistenceCodec.memoryKey(pluginId))
     }
+
+    /**
+     * Plugin-scoped persistent memory for `misc.memory_save`/`misc.memory_retrieve` (used by
+     * plugins with the storage scope). Values are capped, never logged, and cleared on delete.
+     */
+    fun saveMemory(pluginId: String, key: String, value: JsonElement): Boolean {
+        if (!validMemoryId(pluginId) || !validMemoryKey(key)) return false
+        val current = decodeMemory(pluginId).toMutableMap()
+        current[key] = value
+        val serialized = JsonObject(current).toString()
+        if (serialized.length > MAX_MEMORY_CHARS) return false
+        store.putString(PluginPersistenceCodec.memoryKey(pluginId), serialized)
+        return true
+    }
+
+    fun retrieveMemory(pluginId: String, key: String): JsonElement? {
+        if (!validMemoryId(pluginId) || !validMemoryKey(key)) return null
+        return decodeMemory(pluginId)[key]
+    }
+
+    /** Raw persisted plugin settings value for a host-recognized key (e.g. poll_minutes). */
+    fun loadRawValue(moduleName: String, key: String): JsonElement? {
+        val root = PluginPersistenceCodec.decode(
+            store.getString(PluginPersistenceCodec.storageKey(moduleName))
+        ) ?: return null
+        return root[key]
+    }
+
+    private fun decodeMemory(pluginId: String): JsonObject =
+        PluginPersistenceCodec.decode(store.getString(PluginPersistenceCodec.memoryKey(pluginId)))
+            ?: JsonObject(emptyMap())
+
+    private fun validMemoryId(value: String): Boolean =
+        Regex("^[A-Za-z0-9_.-]{1,64}$").matches(value)
+
+    private fun validMemoryKey(value: String): Boolean =
+        Regex("^[A-Za-z0-9_.-]{1,64}$").matches(value)
 
     fun hasConsent(
         pluginId: String,
@@ -307,6 +347,10 @@ class PluginPersistenceStore(
             return true
         }
         return false
+    }
+
+    companion object {
+        private const val MAX_MEMORY_CHARS = 16_384
     }
 
     fun isBackgroundAutoOptIn(pluginId: String): Boolean =

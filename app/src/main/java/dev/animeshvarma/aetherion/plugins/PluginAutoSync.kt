@@ -167,7 +167,11 @@ class PluginAutoSync @Inject constructor(
                     if (!MediaSyncPolicy.fallbackAllowed(mediaState, mediaPlugin)) continue
                     val last = lastRun[descriptor.id] ?: 0L
                     val multiplier = fallbackMultiplier[descriptor.id] ?: 1
-                    if (now - last < AutoSyncBackoffPolicy.intervalMs(descriptor.backgroundSyncSeconds, multiplier)) continue
+                    val baseSeconds = AutoSyncPollingPolicy.baseSeconds(
+                        descriptor.backgroundSyncSeconds,
+                        store.loadRawValue(descriptor.module, "poll_minutes")
+                    )
+                    if (now - last < AutoSyncBackoffPolicy.intervalMs(baseSeconds, multiplier)) continue
                     lastRun[descriptor.id] = now
                     val result = runAuto(descriptor, idleCheck = false)
                     fallbackMultiplier[descriptor.id] = AutoSyncBackoffPolicy.nextMultiplier(multiplier, result)
@@ -209,7 +213,8 @@ class PluginAutoSync @Inject constructor(
                             request = request,
                             permissions = descriptor.permissions,
                             approval = PluginRunApproval(approved = true),
-                            hostLog = { message -> logCenter.append(descriptor.title, message) }
+                            hostLog = { message -> logCenter.append(descriptor.title, message) },
+                            pluginId = descriptor.id
                         )
                     }
                 },

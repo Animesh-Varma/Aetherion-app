@@ -83,5 +83,28 @@ class MediaNowPlayingActionTest {
         val data = response.getValue("data").jsonObject
         assertFalse(data.getValue("playing").jsonPrimitive.content == "true")
         assertTrue(data.getValue("track").toString() == "null")
+        assertTrue(data.getValue("last_played_at_ms").toString() == "null")
+    }
+
+    @Test
+    fun exposesLastPlayedTimestampWhenPlaybackStops() = runBlocking {
+        val state = NowPlayingState()
+        state.update(NowPlayingTrack("Synthetic Song", "Synthetic Artist"))
+        val playing = dispatcher(state).handle(
+            request,
+            permissions = PluginPermissions(actions = listOf("media.read"))
+        ).getValue("data").jsonObject
+        assertTrue(playing.getValue("last_played_at_ms").toString() == "null")
+
+        val before = System.currentTimeMillis()
+        state.update(null)
+        val after = System.currentTimeMillis()
+        val stopped = dispatcher(state).handle(
+            request,
+            permissions = PluginPermissions(actions = listOf("media.read"))
+        ).getValue("data").jsonObject
+        val lastPlayed = stopped.getValue("last_played_at_ms").jsonPrimitive.content.toLong()
+        assertTrue(lastPlayed in before..after)
+        assertEquals("false", stopped.getValue("playing").jsonPrimitive.content)
     }
 }

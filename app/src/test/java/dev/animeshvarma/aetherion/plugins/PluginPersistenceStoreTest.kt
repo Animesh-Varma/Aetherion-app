@@ -606,4 +606,34 @@ class PluginConsentStorageTest {
         persistence.clearConsent("euterpe")
         assertFalse("cleared consent clears auto and eligibility", persistence.hasEnabledBackgroundAutoOptIn())
     }
+
+    @Test
+    fun rawSettingAndPluginMemoryPersistPerPluginAndClearOnDelete() {
+        val store = MemoryStore()
+        val persistence = PluginPersistenceStore(store)
+        val schema = PluginUiSchema(
+            title = "Synthetic",
+            settings = mapOf(
+                "poll_minutes" to PluginUiField(
+                    type = "dropdown",
+                    label = "Poll",
+                    options = listOf("1 min", "5 min", "10 min"),
+                    default = JsonPrimitive("5 min"),
+                    persistent = true
+                )
+            )
+        )
+        persistence.save("custom.euterpe", schema, mapOf("poll_minutes" to JsonPrimitive("10 min")))
+        assertEquals("10 min", (persistence.loadRawValue("custom.euterpe", "poll_minutes") as JsonPrimitive).content)
+        assertTrue(persistence.saveMemory("euterpe", "last_listened_at_ms", JsonPrimitive(1700000000000L)))
+        assertEquals(1700000000000L, (persistence.retrieveMemory("euterpe", "last_listened_at_ms") as JsonPrimitive).content.toLong())
+        assertTrue(persistence.saveMemory("other", "last_listened_at_ms", JsonPrimitive(42L)))
+        assertEquals(1700000000000L, (persistence.retrieveMemory("euterpe", "last_listened_at_ms") as JsonPrimitive).content.toLong())
+        assertFalse(persistence.saveMemory("euterpe", "bad key!", JsonPrimitive(1)))
+        assertFalse(persistence.saveMemory("euterpe", "huge", JsonPrimitive("x".repeat(20_000))))
+        assertFalse(persistence.saveMemory("euterpe", "../bad", JsonPrimitive(1)))
+        persistence.clearPluginState("euterpe", "custom.euterpe")
+        assertTrue(persistence.retrieveMemory("euterpe", "last_listened_at_ms") == null)
+        assertEquals(42L, (persistence.retrieveMemory("other", "last_listened_at_ms") as JsonPrimitive).content.toLong())
+    }
 }

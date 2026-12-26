@@ -91,6 +91,7 @@ import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
+import dev.animeshvarma.aetherion.plugins.PluginLogScrollPolicy
 import dev.animeshvarma.aetherion.plugins.PluginLogEntry
 import dev.animeshvarma.aetherion.plugins.PluginPersistenceCodec
 import dev.animeshvarma.aetherion.plugins.PluginRunApproval
@@ -307,8 +308,23 @@ fun PluginSettingsScreen(
                 }
                 val fieldsEnabled = pluginEnabled && !state.running
 
-                LaunchedEffect(state.logs.size) {
-                    if (state.logs.isNotEmpty()) {
+                var logScrollState by remember(plugin.id) {
+                    mutableStateOf(
+                        PluginLogScrollPolicy.initial(
+                            count = state.logs.size,
+                            lastId = state.logs.lastOrNull()?.id
+                        )
+                    )
+                }
+                LaunchedEffect(state.logs.size, state.running, state.logs.lastOrNull()?.id) {
+                    val (next, shouldScroll) = PluginLogScrollPolicy.onLogsUpdated(
+                        state = logScrollState,
+                        count = state.logs.size,
+                        lastId = state.logs.lastOrNull()?.id,
+                        isRunning = state.running
+                    )
+                    logScrollState = next
+                    if (shouldScroll) {
                         val lastIndex = listState.layoutInfo.totalItemsCount - 1
                         if (lastIndex >= 0) {
                             listState.animateScrollToItem(lastIndex)
@@ -369,7 +385,8 @@ fun PluginSettingsScreen(
                                                 text = if (plugin.backgroundSyncSeconds > 0) {
                                                     "Experimental. Separate explicit opt-in; foreground " +
                                                         "service + notification, adaptive polling with backoff " +
-                                                        "(base ${plugin.backgroundSyncSeconds}s)."
+                                                        "(manifest default ${plugin.backgroundSyncSeconds}s; " +
+                                                        "plugin setting may override 1–60 min)."
                                                 } else {
                                                     "Experimental. Requires your explicit opt-in; uses a " +
                                                         "foreground service + notification."
@@ -1518,7 +1535,7 @@ private fun PluginHeaderBadge(plugin: PluginDescriptor) {
 private fun PluginBehaviorBadge(plugin: PluginDescriptor) {
     val background = plugin.permissions.backgroundWork
     val label = when {
-        plugin.backgroundSyncSeconds > 0 -> "Background every ${plugin.backgroundSyncSeconds}s"
+        plugin.backgroundSyncSeconds > 0 -> "Background fallback base ${plugin.backgroundSyncSeconds}s"
         background -> "Background work allowed"
         else -> "Foreground only"
     }

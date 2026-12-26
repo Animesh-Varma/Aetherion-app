@@ -182,7 +182,8 @@ object PluginsModule {
         preWriteActivity: PreWriteActivity,
         nativeSteps: NativeSteps,
         appForegroundState: AppForegroundState,
-        nowPlayingState: NowPlayingState
+        nowPlayingState: NowPlayingState,
+        persistenceStore: PluginPersistenceStore
     ): PluginActionDispatcher {
         val notesHandler = NotesActionHandler(
             client = notesClient,
@@ -201,7 +202,8 @@ object PluginsModule {
             mediaAccessProvider = {
                 NotificationManagerCompat.getEnabledListenerPackages(context)
                     .contains(context.packageName)
-            }
+            },
+            persistenceStore = persistenceStore
         )
     }
 }

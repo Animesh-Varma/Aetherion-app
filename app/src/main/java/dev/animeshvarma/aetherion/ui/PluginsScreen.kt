@@ -629,8 +629,9 @@ private fun PluginConsentDialog(
                     )
                     if (plugin.backgroundSyncSeconds > 0) {
                         Text(
-                            "Base check interval: every ${plugin.backgroundSyncSeconds} seconds while " +
-                                "enabled (adaptive backoff extends the interval when nothing changes)."
+                            "Manifest fallback base interval: every ${plugin.backgroundSyncSeconds} " +
+                                "seconds while enabled; a plugin's poll setting may override this " +
+                                "(adaptive backoff extends the interval when nothing changes)."
                         )
                     }
                     Text(
@@ -882,7 +883,8 @@ private fun permissionItems(plugin: PluginDescriptor): List<String> {
         items += "Skip automatic native preparation steps"
     }
     if (plugin.backgroundSyncSeconds > 0) {
-        items += "Auto-update every ${plugin.backgroundSyncSeconds} seconds while enabled"
+        items += "Background fallback polling: manifest default ${plugin.backgroundSyncSeconds}s " +
+            "(plugin settings may override 1–60 min; local now-playing stays event-driven)"
     }
     if (items.isEmpty()) items += "No host permissions requested"
     return items
