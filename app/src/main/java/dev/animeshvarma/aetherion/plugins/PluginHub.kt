@@ -13,7 +13,17 @@ interface PluginHubRepository {
 }
 
 class OfflinePluginHubRepository(
-    private val message: String = "The plugin hub repository isn't online yet."
+    private val message: String = "Plugin Hub is not available in this build yet."
 ) : PluginHubRepository {
     override suspend fun load(): PluginHubResult = PluginHubResult.Offline(message)
+}
+
+
+/** Resolves authoritative Hub manifests for plugin bundles. Hub is offline in this build. */
+interface HubPluginRegistry {
+    suspend fun resolve(module: String, bundleHash: String): PluginManifest?
+}
+
+class OfflineHubPluginRegistry : HubPluginRegistry {
+    override suspend fun resolve(module: String, bundleHash: String): PluginManifest? = null
 }

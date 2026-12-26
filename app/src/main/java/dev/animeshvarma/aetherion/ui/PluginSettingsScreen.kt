@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,13 +64,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,6 +138,10 @@ fun PluginSettingsScreen(
             onBack = onCloseProfileView
         )
         return
+    }
+
+    BackHandler {
+        if (!state.running) onBack()
     }
 
     if (pendingApproval) {
@@ -217,12 +227,25 @@ fun PluginSettingsScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "v${plugin.version}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = buildString {
+                                    if (!plugin.isUnofficial) {
+                                        append("v${plugin.version}")
+                                        if (plugin.publisher.isNotBlank()) append(" · by ${plugin.publisher}")
+                                    } else {
+                                        append("Local file")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            PluginHeaderBadge(plugin)
+                        }
                     }
                 }
             )
@@ -296,7 +319,7 @@ fun PluginSettingsScreen(
                 ) {
                     item(key = "plugin_description") {
                         Text(
-                            text = schema.description.ifBlank { plugin.description },
+                            text = plugin.description.ifBlank { schema.description },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -329,6 +352,7 @@ fun PluginSettingsScreen(
                             fieldKey = entry.key,
                             field = entry.value,
                             value = state.values[entry.key],
+                            isSecret = entry.key in plugin.permissions.secrets,
                             enabled = fieldsEnabled,
                             mainViewModel = mainViewModel,
                             onChange = { value -> onUpdateField(entry.key, value) },
@@ -384,7 +408,7 @@ fun PluginSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Activity",
+                                text = "Activity log",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -402,7 +426,7 @@ fun PluginSettingsScreen(
                     if (state.logs.isEmpty()) {
                         item(key = "activity_empty") {
                             Text(
-                                text = "Nothing yet.",
+                                text = "No activity yet.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -436,7 +460,10 @@ private fun PluginResultBanner(ok: Boolean, message: String) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { contentDescription = "plugin-result" },
+            .semantics {
+                contentDescription = "plugin-result"
+                liveRegion = LiveRegionMode.Polite
+            },
         shape = RoundedCornerShape(12.dp),
         color = container
     ) {
@@ -465,6 +492,7 @@ private fun PluginField(
     fieldKey: String,
     field: PluginUiField,
     value: JsonElement?,
+    isSecret: Boolean,
     enabled: Boolean,
     mainViewModel: MainViewModel,
     onChange: (JsonElement) -> Unit,
@@ -494,7 +522,17 @@ private fun PluginField(
                     label = { Text(field.label) },
                     supportingText = fieldDescription(field),
                     singleLine = true,
-                    enabled = enabled
+                    enabled = enabled,
+                    visualTransformation = if (isSecret) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    keyboardOptions = if (isSecret) {
+                        KeyboardOptions(keyboardType = KeyboardType.Password)
+                    } else {
+                        KeyboardOptions.Default
+                    }
                 )
             }
 
@@ -1350,4 +1388,35 @@ private fun PluginLogRow(
             .fillMaxWidth()
             .semantics { contentDescription = "plugin-log" }
     )
+}
+
+
+@Composable
+private fun PluginHeaderBadge(plugin: PluginDescriptor) {
+    val label = when {
+        plugin.hubReviewed -> "Hub reviewed"
+        plugin.isBuiltIn -> "Built-in"
+        else -> "Unofficial — at your own risk"
+    }
+    val description = when {
+        plugin.hubReviewed ->
+            "plugin-header-source:${plugin.id}: Hub reviewed — listed in the authoritative Aetherion Hub manifest; not a security guarantee"
+        plugin.isBuiltIn ->
+            "plugin-header-source:${plugin.id}: Built-in — from Aetherion's app-owned manifest"
+        else ->
+            "plugin-header-source:${plugin.id}: Unofficial — at your own risk; no authoritative Hub manifest"
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.semantics { contentDescription = description }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
 }

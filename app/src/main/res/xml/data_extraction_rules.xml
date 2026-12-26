@@ -13,6 +13,7 @@
         <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
         <exclude domain="sharedpref" path="aetherion_scripts.xml" />
     <exclude domain="sharedpref" path="aetherion_plugins.xml" />
+    <exclude domain="sharedpref" path="aetherion_plugin_secrets.xml" />
         <exclude domain="root" path="app_webview/" />
     </cloud-backup>
     <device-transfer>
@@ -24,6 +25,7 @@
         <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
         <exclude domain="sharedpref" path="aetherion_scripts.xml" />
     <exclude domain="sharedpref" path="aetherion_plugins.xml" />
+    <exclude domain="sharedpref" path="aetherion_plugin_secrets.xml" />
         <exclude domain="root" path="app_webview/" />
     </device-transfer>
 </data-extraction-rules>

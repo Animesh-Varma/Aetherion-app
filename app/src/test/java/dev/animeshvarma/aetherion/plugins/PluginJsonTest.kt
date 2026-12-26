@@ -124,65 +124,96 @@ class PluginJsonTest {
         assertFalse(failed.getValue("error_message").jsonPrimitive.content.contains("syntheticSecretToken"))
     }
     @Test
-    fun parsesPluginMetadataAndRejectsUnsafeEntries() {
+    fun parseDiscoveredPluginsUsesOnlyModuleAndDeclaredScopes() {
         val raw = """
             [
               {
                 "module": "plugins.set_note",
-                "id": "set_note",
-                "title": "  Set Note  ",
-                "description": "Share a note.",
-                "version": "1.0.0",
-                "action_label": "Share note",
-                "confirm_run": true,
-                "confirm_title": "Share this note?",
-                "confirm_message": "Replaces the note."
+                "title": "Spoofed title",
+                "author": "Someone Else",
+                "version": "9.9.9",
+                "declared_permissions": {
+                  "actions": ["notes.create"],
+                  "network_domains": [],
+                  "storage": true,
+                  "secrets": []
+                }
               },
               {
                 "module": "scripts.bad_prefix",
-                "id": "bad_prefix",
-                "title": "Bad",
-                "version": "1.0.0"
+                "title": "Bad"
               },
               {
                 "module": "plugins.set_note",
-                "id": "set_note",
-                "title": "Duplicate",
-                "version": "9.9.9"
+                "title": "Duplicate"
               },
               {
                 "module": "plugins.bad id",
-                "id": "bad_id",
-                "title": "Bad id",
-                "version": "1.0.0"
+                "title": "Bad id"
               },
               {
-                "module": "plugins.missing_title",
-                "id": "missing_title",
-                "title": "   ",
-                "version": "1.0.0"
-              },
-              {
-                "module": "plugins.profile_viewer",
-                "id": "profile_viewer",
-                "title": "Profile Viewer",
-                "description": "Open profiles.",
-                "version": "1.0.0"
+                "module": "custom.my_plugin",
+                "declared_permissions": {
+                  "actions": ["profile.read"],
+                  "network_domains": ["WS.AUDIOSCROBBLER.COM"],
+                  "storage": false,
+                  "secrets": ["api_key"]
+                }
               }
             ]
         """.trimIndent()
-        val parsed = PluginJson.parsePlugins(raw)
-        assertEquals(listOf("set_note", "profile_viewer"), parsed.map { it.id })
-        val setNote = parsed.first()
-        assertEquals("plugins.set_note", setNote.module)
-        assertEquals("Set Note", setNote.title)
-        assertEquals("1.0.0", setNote.version)
-        assertEquals("Share note", setNote.actionLabel)
-        assertTrue(setNote.confirmRun)
-        assertEquals("profile_viewer", parsed[1].id)
-        assertEquals("Run", parsed[1].actionLabel)
-        assertFalse(parsed[1].confirmRun)
-        assertTrue(PluginJson.parsePlugins("not-json").isEmpty())
+        val parsed = PluginJson.parseDiscoveredPlugins(raw)
+        assertEquals(listOf("plugins.set_note", "custom.my_plugin"), parsed.map { it.module })
+        assertEquals(1, parsed.count { it.module == "plugins.set_note" })
+        assertEquals(listOf("notes.create"), parsed[0].declaredPermissions?.actions)
+        assertEquals(listOf("profile.read"), parsed[1].declaredPermissions?.actions)
+        assertEquals(listOf("api_key"), parsed[1].declaredPermissions?.secrets)
+        assertTrue(PluginJson.parseDiscoveredPlugins("not-json").isEmpty())
+    }
+
+    @Test
+    fun manifestAndPermissionsExpansionAreAuthoritativeAndDeterministic() {
+        val raw = """
+            {
+              "version": 1,
+              "plugins": [
+                {
+                  "id": "euterpe",
+                  "module": "plugins.euterpe",
+                  "title": "Euterpe",
+                  "version": "1.0.0",
+                  "publisher": "Animesh Varma",
+                  "description": "Last.fm notes.",
+                  "source": "built-in",
+                  "hub_reviewed": false,
+                  "action_label": "Update note",
+                  "confirm_run": true,
+                  "confirm_title": "Update your note?",
+                  "confirm_message": "Replaces your note.",
+                  "hash": "abc123",
+                  "permissions": {
+                    "actions": ["notes.read", "notes.create"],
+                    "network_domains": ["ws.audioscrobbler.com"],
+                    "storage": true,
+                    "secrets": ["api_key"]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val manifest = PluginJson.parseManifestFile(raw).plugins.single()
+        assertEquals("Euterpe", manifest.title)
+        assertEquals("Animesh Varma", manifest.publisher)
+        assertFalse(manifest.hubReviewed)
+        assertEquals(listOf("ws.audioscrobbler.com"), manifest.permissions.networkDomains)
+        assertTrue(manifest.permissions.storage)
+
+        val base = manifest.permissions
+        assertFalse(base.expandedFrom(base))
+        assertTrue(base.copy(networkDomains = base.networkDomains + "api.last.fm").expandedFrom(base))
+        assertTrue(base.copy(secrets = base.secrets + "session").expandedFrom(base))
+        assertTrue(base.copy(actions = base.actions + "notes.delete").expandedFrom(base))
+        assertTrue(base.copy(storage = true).expandedFrom(base.copy(storage = false)))
     }
 
     @Test

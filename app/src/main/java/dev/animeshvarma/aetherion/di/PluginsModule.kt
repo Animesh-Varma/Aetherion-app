@@ -8,8 +8,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import dev.animeshvarma.aetherion.network.ComposerActivity
 import dev.animeshvarma.aetherion.network.ComposerActivityApi
+import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.InstagramApiClient
 import dev.animeshvarma.aetherion.network.InstagramComposerActivityApi
+import dev.animeshvarma.aetherion.network.OkHttpExternalJsonTransport
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.notes.InstagramNotesPickerTransport
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
@@ -18,8 +20,15 @@ import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.profile.InstagramProfileViewTransport
 import dev.animeshvarma.aetherion.profile.ProfileViewClient
+import dev.animeshvarma.aetherion.plugins.AndroidKeystoreSecretCipher
+import dev.animeshvarma.aetherion.plugins.OfflineHubPluginRegistry
 import dev.animeshvarma.aetherion.plugins.OfflinePluginHubRepository
 import dev.animeshvarma.aetherion.plugins.PluginActionDispatcher
+import dev.animeshvarma.aetherion.plugins.PluginFiles
+import dev.animeshvarma.aetherion.plugins.PluginManifestRepository
+import dev.animeshvarma.aetherion.plugins.PluginSecretStore
+import dev.animeshvarma.aetherion.plugins.SecretCipher
+import dev.animeshvarma.aetherion.plugins.HubPluginRegistry
 import dev.animeshvarma.aetherion.plugins.PluginHubRepository
 import dev.animeshvarma.aetherion.plugins.PluginPersistenceStore
 import dev.animeshvarma.aetherion.plugins.SharedPreferencesPluginStore
@@ -41,6 +50,43 @@ object PluginsModule {
     @Provides
     @Singleton
     fun providePluginHubRepository(): PluginHubRepository = OfflinePluginHubRepository()
+
+    @Provides
+    @Singleton
+    fun providePluginFiles(
+        @ApplicationContext context: Context
+    ): PluginFiles = PluginFiles(context)
+
+    @Provides
+    @Singleton
+    fun provideHubPluginRegistry(): HubPluginRegistry = OfflineHubPluginRegistry()
+
+    @Provides
+    @Singleton
+    fun providePluginManifestRepository(
+        @ApplicationContext context: Context,
+        pluginFiles: PluginFiles,
+        hubRegistry: HubPluginRegistry
+    ): PluginManifestRepository = PluginManifestRepository(context, pluginFiles, hubRegistry)
+
+    @Provides
+    @Singleton
+    fun provideSecretCipher(): SecretCipher = AndroidKeystoreSecretCipher()
+
+    @Provides
+    @Singleton
+    fun providePluginSecretStore(
+        @ApplicationContext context: Context,
+        cipher: SecretCipher
+    ): PluginSecretStore = PluginSecretStore(
+        SharedPreferencesPluginStore(context, "aetherion_plugin_secrets"),
+        cipher
+    )
+
+    @Provides
+    @Singleton
+    fun provideExternalJsonClient(): ExternalJsonClient =
+        ExternalJsonClient(OkHttpExternalJsonTransport())
 
     @Provides
     @Singleton
@@ -92,6 +138,8 @@ object PluginsModule {
     @Singleton
     fun providePluginActionDispatcher(
         notesClient: NotesClient,
+        notesPickerClient: NotesPickerClient,
+        externalJsonClient: ExternalJsonClient,
         profileViewClient: ProfileViewClient,
         preWriteActivity: PreWriteActivity
     ): PluginActionDispatcher {
@@ -102,7 +150,9 @@ object PluginsModule {
         return PluginActionDispatcher(
             handler = notesHandler,
             profileClient = profileViewClient,
-            preWriteActivity = preWriteActivity
+            preWriteActivity = preWriteActivity,
+            notesPickerClient = notesPickerClient,
+            externalJsonClient = externalJsonClient
         )
     }
 }

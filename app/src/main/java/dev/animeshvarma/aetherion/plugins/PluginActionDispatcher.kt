@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.notes.NotesActionClassification
@@ -10,6 +11,8 @@ import dev.animeshvarma.aetherion.notes.NotesActionResult
 import dev.animeshvarma.aetherion.notes.NotesApprovalClass
 import dev.animeshvarma.aetherion.notes.NotesApprovalGrant
 import dev.animeshvarma.aetherion.notes.NotesErrorMapper
+import dev.animeshvarma.aetherion.notes.NotesOutcome
+import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.profile.ProfileFetchOutcome
 import dev.animeshvarma.aetherion.profile.ProfileViewClient
 import dev.animeshvarma.aetherion.profile.ViewedProfile
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Host-side dispatcher for SDK action envelopes arriving from an app-hosted plugin.
@@ -33,6 +37,8 @@ class PluginActionDispatcher(
     private val handler: NotesActionHandler,
     private val profileClient: ProfileViewClient? = null,
     private val preWriteActivity: PreWriteActivity? = null,
+    private val notesPickerClient: NotesPickerClient? = null,
+    private val externalJsonClient: ExternalJsonClient? = null,
     private val logSink: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     }
@@ -40,7 +46,8 @@ class PluginActionDispatcher(
     suspend fun handle(
         request: PluginActionRequest,
         approval: PluginRunApproval? = null,
-        hostLog: (String) -> Unit = {}
+        hostLog: (String) -> Unit = {},
+        permissions: PluginPermissions? = null
     ): JsonObject {
         val action = request.action
         if (action == ACTION_LOG_INFO || action == ACTION_LOG_ERROR) {
@@ -53,8 +60,18 @@ class PluginActionDispatcher(
             return PluginJson.successResponse(request.requestId)
         }
 
+        if (permissions != null && !isActionPermitted(action, request.payload, permissions)) {
+            return PluginJson.failedResponse(request.requestId, ACTION_NOT_PERMITTED_MESSAGE)
+        }
+
         if (action in PROFILE_READ_ACTIONS) {
             return handleProfileAction(request)
+        }
+        if (action == ACTION_NOTES_FIND_MUSIC) {
+            return handleFindMusic(request)
+        }
+        if (action == ACTION_NET_GET_JSON) {
+            return handleNetGetJson(request)
         }
 
         val supported = action in SUPPORTED_NOTES_ACTIONS
@@ -97,6 +114,80 @@ class PluginActionDispatcher(
             )
         )
         return mapResult(request.requestId, result)
+    }
+
+    private suspend fun handleFindMusic(request: PluginActionRequest): JsonObject {
+        val client = notesPickerClient
+            ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+        val queryPrimitive = request.payload["query"] as? JsonPrimitive
+        val query = queryPrimitive
+            ?.takeIf { it !is JsonNull && it.isString }
+            ?.contentOrNull
+            .orEmpty()
+            .trim()
+        if (query.isEmpty()) {
+            return PluginJson.failedResponse(request.requestId, "Enter a song to search for.")
+        }
+        return when (val outcome = client.searchMusic(query)) {
+            is NotesOutcome.Success -> {
+                val track = outcome.value.firstOrNull()
+                    ?: return PluginJson.failedResponse(request.requestId, "No matching song found.")
+                PluginJson.successResponse(
+                    request.requestId,
+                    buildJsonObject { put("music", track.toFieldJson()) }
+                )
+            }
+            is NotesOutcome.Failure ->
+                PluginJson.failedResponse(request.requestId, outcome.error.message)
+        }
+    }
+
+    private suspend fun handleNetGetJson(request: PluginActionRequest): JsonObject {
+        val client = externalJsonClient
+            ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+        val urlPrimitive = request.payload["url"] as? JsonPrimitive
+        val url = urlPrimitive
+            ?.takeIf { it !is JsonNull && it.isString }
+            ?.contentOrNull
+            .orEmpty()
+        val result = client.getJson(url)
+        return if (result.ok && result.json != null) {
+            PluginJson.successResponse(
+                request.requestId,
+                buildJsonObject { put("json", result.json) }
+            )
+        } else {
+            PluginJson.failedResponse(
+                request.requestId,
+                result.errorMessage ?: "External request failed."
+            )
+        }
+    }
+
+    private fun isActionPermitted(
+        action: String,
+        payload: JsonObject,
+        permissions: PluginPermissions
+    ): Boolean {
+        if (action == ACTION_NET_GET_JSON) {
+            val url = (payload["url"] as? JsonPrimitive)
+                ?.takeIf { it !is JsonNull && it.isString }
+                ?.contentOrNull
+                .orEmpty()
+                .trim()
+            val parsed = url.toHttpUrlOrNull() ?: return false
+            if (parsed.scheme != "https") return false
+            val host = parsed.host.lowercase()
+            return permissions.networkDomains.any { it.trim().lowercase() == host }
+        }
+        val scope = when (action) {
+            NotesActionRegistry.PARSE, ACTION_NOTES_FIND_MUSIC -> "notes.read"
+            ACTION_PROFILE_GET, ACTION_INFO_PROFILE_ID -> "profile.read"
+            NotesActionRegistry.CREATE -> "notes.create"
+            NotesActionRegistry.DELETE -> "notes.delete"
+            else -> null
+        } ?: return false
+        return permissions.actions.any { it.equals(scope, ignoreCase = true) }
     }
 
     private suspend fun handleProfileAction(request: PluginActionRequest): JsonObject {
@@ -151,7 +242,10 @@ class PluginActionDispatcher(
         const val ACTION_LOG_ERROR = "misc.log_error"
         const val ACTION_PROFILE_GET = "profile.get"
         const val ACTION_INFO_PROFILE_ID = "info.get_profile_id"
-        const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Scripts host yet"
+        const val ACTION_NOTES_FIND_MUSIC = "notes.find_music"
+        const val ACTION_NET_GET_JSON = "net.get_json"
+        const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Plugins host yet"
+        const val ACTION_NOT_PERMITTED_MESSAGE = "Action is not permitted for this plugin."
         const val DEFAULT_FAILURE_MESSAGE = "Notes action failed"
         val PROFILE_READ_ACTIONS = setOf(
             ACTION_PROFILE_GET,

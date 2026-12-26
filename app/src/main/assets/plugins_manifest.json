@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "profile_viewer",
+      "module": "plugins.profile_viewer",
+      "title": "Profile Viewer",
+      "version": "1.0.0",
+      "publisher": "Animesh Varma",
+      "description": "Open any profile you can view, including private mutuals.",
+      "source": "built-in",
+      "hub_reviewed": false,
+      "action_label": "Open profile",
+      "confirm_run": false,
+      "confirm_title": "",
+      "confirm_message": "",
+      "hash": "3a32c0f8bae2428fc30e39e8021de7287e16a668fae4ebb57ecc138058760b35",
+      "permissions": {
+        "actions": [
+          "profile.read"
+        ],
+        "network_domains": [],
+        "storage": false,
+        "secrets": []
+      }
+    },
+    {
+      "id": "set_note",
+      "module": "plugins.set_note",
+      "title": "Set Note",
+      "version": "1.0.0",
+      "publisher": "Animesh Varma",
+      "description": "Share a note with text, music search, location, GIF, color, audience and comments.",
+      "source": "built-in",
+      "hub_reviewed": false,
+      "action_label": "Share note",
+      "confirm_run": true,
+      "confirm_title": "Share this note?",
+      "confirm_message": "This replaces your current note on the account.",
+      "hash": "412f1694b490fbdbf752a7a5307ed33572ccd22a9e91a3a22a63a58a3bc0a334",
+      "permissions": {
+        "actions": [
+          "notes.create"
+        ],
+        "network_domains": [],
+        "storage": true,
+        "secrets": []
+      }
+    },
+    {
+      "id": "euterpe",
+      "module": "plugins.euterpe",
+      "title": "Euterpe",
+      "version": "1.0.0",
+      "publisher": "Animesh Varma",
+      "description": "Show what you're scrobbling on Last.fm as an Instagram Note, with idle text, GIF and theme fallbacks.",
+      "source": "built-in",
+      "hub_reviewed": false,
+      "action_label": "Update note",
+      "confirm_run": true,
+      "confirm_title": "Update your note?",
+      "confirm_message": "This replaces your current note with your Last.fm activity.",
+      "hash": "86299e1ece8edabbaa30b82b301160bb41f3e3abeac038741b996e602726affb",
+      "permissions": {
+        "actions": [
+          "notes.read",
+          "notes.create"
+        ],
+        "network_domains": [
+          "ws.audioscrobbler.com"
+        ],
+        "storage": true,
+        "secrets": [
+          "api_key"
+        ]
+      }
+    }
+  ]
+}

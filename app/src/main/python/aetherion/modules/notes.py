@@ -147,6 +147,14 @@ class NotesModule(BaseModule):
             scope=normalized_scope,
         )
 
+    def find_music(self, query: str):
+        """Find a matching Instagram music track for a song query (READ)."""
+        return self._sdk.execute_action(
+            action="notes.find_music",
+            action_type="READ",
+            query=query,
+        )
+
     def delete(
         self,
         note_id: Optional[str] = None,

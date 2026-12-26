@@ -4,8 +4,11 @@ import android.content.Context
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.serialization.json.JsonElement
+import java.io.File
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Thin Chaquopy entry point for app-hosted Aetherion plugins.
@@ -16,20 +19,50 @@ import kotlinx.serialization.json.JsonObject
 object PluginRuntime {
     const val HOST_MODULE = "aetherion_host"
 
+    @Volatile
+    private var configuredCustomDir: String? = null
+
     @Synchronized
     private fun ensureStarted(context: Context) {
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(context.applicationContext))
         }
+        val customDir = File(context.applicationContext.filesDir, PluginFiles.CUSTOM_DIR_NAME)
+        customDir.mkdirs()
+        val path = customDir.absolutePath
+        if (configuredCustomDir != path) {
+            Python.getInstance()
+                .getModule(HOST_MODULE)
+                .callAttr("configure", path)
+            configuredCustomDir = path
+        }
     }
 
-    fun listPlugins(context: Context): List<PluginDescriptor> {
+    fun listPlugins(context: Context): List<DiscoveredPlugin> {
         ensureStarted(context)
         val raw = Python.getInstance()
             .getModule(HOST_MODULE)
             .callAttr("list_plugins")
             .toString()
-        return PluginJson.parsePlugins(raw)
+        return PluginJson.parseDiscoveredPlugins(raw)
+    }
+
+    fun inspectPluginFile(context: Context, path: String): PluginPermissions? {
+        ensureStarted(context)
+        val raw = runCatching {
+            Python.getInstance()
+                .getModule(HOST_MODULE)
+                .callAttr("inspect_plugin_file", path)
+                .toString()
+        }.getOrNull() ?: return null
+        return runCatching {
+            val root = PluginJson.json.parseToJsonElement(raw).jsonObject
+            val ok = (root["ok"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            if (ok != "true") return null
+            val perms = root["declared_permissions"] as? kotlinx.serialization.json.JsonObject
+                ?: return PluginPermissions()
+            PluginJson.json.decodeFromJsonElement(PluginPermissions.serializer(), perms)
+        }.getOrNull()
     }
 
     fun loadUi(context: Context, moduleName: String): PluginUiSchema {

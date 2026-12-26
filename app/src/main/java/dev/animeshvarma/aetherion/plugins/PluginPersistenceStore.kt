@@ -2,6 +2,7 @@ package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -18,9 +19,12 @@ interface PluginKeyValueStore {
     fun remove(key: String)
 }
 
-class SharedPreferencesPluginStore(context: Context) : PluginKeyValueStore {
+class SharedPreferencesPluginStore(
+    context: Context,
+    prefsName: String = PREFS_NAME
+) : PluginKeyValueStore {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
-        PREFS_NAME,
+        prefsName,
         Context.MODE_PRIVATE
     )
 
@@ -46,6 +50,14 @@ object PluginPersistenceCodec {
         "plugins.${moduleName.removePrefix("plugins.")}.values"
 
     fun enabledKey(pluginId: String): String = "plugins.$pluginId.enabled"
+
+    fun deletedKey(pluginId: String): String = "plugins.$pluginId.deleted"
+
+    fun consentKey(pluginId: String): String = "plugins.$pluginId.consent"
+
+    fun grantedPermissionsKey(pluginId: String): String = "plugins.$pluginId.permissions"
+
+    const val HUB_OPT_OUT_KEY = "plugins.hub.opt_out"
 
     fun isEphemeralField(field: PluginUiField): Boolean =
         PluginJson.isEphemeralType(field.type)
@@ -143,5 +155,71 @@ class PluginPersistenceStore(
 
     fun setEnabled(pluginId: String, enabled: Boolean) {
         store.putString(PluginPersistenceCodec.enabledKey(pluginId), if (enabled) "true" else "false")
+    }
+
+    fun isDeleted(pluginId: String): Boolean =
+        store.getString(PluginPersistenceCodec.deletedKey(pluginId)) == "true"
+
+    fun setDeleted(pluginId: String, deleted: Boolean) {
+        if (deleted) {
+            store.putString(PluginPersistenceCodec.deletedKey(pluginId), "true")
+        } else {
+            store.remove(PluginPersistenceCodec.deletedKey(pluginId))
+        }
+    }
+
+    fun clearPluginState(pluginId: String, moduleName: String) {
+        clear(moduleName)
+        store.remove(PluginPersistenceCodec.enabledKey(pluginId))
+        clearConsent(pluginId)
+    }
+
+    fun hasConsent(
+        pluginId: String,
+        version: String,
+        hash: String,
+        permissions: PluginPermissions
+    ): Boolean = store.getString(PluginPersistenceCodec.consentKey(pluginId)) ==
+        consentSignature(version, hash, permissions)
+
+    fun consentSignature(
+        version: String,
+        hash: String,
+        permissions: PluginPermissions
+    ): String = "$version|$hash|${permissions.signature()}"
+
+    fun saveConsent(
+        pluginId: String,
+        version: String,
+        hash: String,
+        permissions: PluginPermissions
+    ) {
+        store.putString(
+            PluginPersistenceCodec.consentKey(pluginId),
+            consentSignature(version, hash, permissions)
+        )
+        store.putString(
+            PluginPersistenceCodec.grantedPermissionsKey(pluginId),
+            PluginJson.json.encodeToString(PluginPermissions.serializer(), permissions)
+        )
+    }
+
+    fun clearConsent(pluginId: String) {
+        store.remove(PluginPersistenceCodec.consentKey(pluginId))
+        store.remove(PluginPersistenceCodec.grantedPermissionsKey(pluginId))
+    }
+
+    fun grantedPermissions(pluginId: String): PluginPermissions? {
+        val raw = store.getString(PluginPersistenceCodec.grantedPermissionsKey(pluginId))
+            ?: return null
+        return runCatching {
+            PluginJson.json.decodeFromString(PluginPermissions.serializer(), raw)
+        }.getOrNull()
+    }
+
+    fun isHubOptOut(): Boolean = store.getString(PluginPersistenceCodec.HUB_OPT_OUT_KEY) == "true"
+
+    fun setHubOptOut(enabled: Boolean) {
+        store.putString(PluginPersistenceCodec.HUB_OPT_OUT_KEY, if (enabled) "true" else "false")
     }
 }

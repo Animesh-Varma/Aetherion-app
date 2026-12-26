@@ -12,20 +12,88 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** One plugin declared by the Python plugin package metadata. */
 @Serializable
-data class PluginDescriptor(
-    val module: String = "",
+data class PluginPermissions(
+    val actions: List<String> = emptyList(),
+    @SerialName("network_domains") val networkDomains: List<String> = emptyList(),
+    val storage: Boolean = false,
+    val secrets: List<String> = emptyList()
+) {
+    fun signature(): String = buildString {
+        append(actions.map { it.lowercase() }.distinct().sorted().joinToString(","))
+        append('|')
+        append(networkDomains.map { it.lowercase() }.distinct().sorted().joinToString(","))
+        append('|')
+        append(storage)
+        append('|')
+        append(secrets.distinct().sorted().joinToString(","))
+    }
+
+    fun expandedFrom(previous: PluginPermissions): Boolean {
+        val oldActions = previous.actions.map { it.lowercase() }.toSet()
+        val oldDomains = previous.networkDomains.map { it.lowercase() }.toSet()
+        val oldSecrets = previous.secrets.toSet()
+        return actions.any { it.lowercase() !in oldActions } ||
+            networkDomains.any { it.lowercase() !in oldDomains } ||
+            secrets.any { it !in oldSecrets } ||
+            (storage && !previous.storage)
+    }
+}
+
+/** Authoritative plugin metadata from the app-owned built-in manifest or a Hub manifest. */
+@Serializable
+data class PluginManifest(
     val id: String = "",
+    val module: String = "",
     val title: String = "",
-    val description: String = "",
     val version: String = "",
+    val publisher: String = "",
+    val description: String = "",
+    val source: String = "built-in",
+    @SerialName("hub_reviewed") val hubReviewed: Boolean = false,
     @SerialName("action_label") val actionLabel: String = "Run",
     @SerialName("confirm_run") val confirmRun: Boolean = false,
     @SerialName("confirm_title") val confirmTitle: String = "",
-    @SerialName("confirm_message") val confirmMessage: String = ""
+    @SerialName("confirm_message") val confirmMessage: String = "",
+    val hash: String = "",
+    val permissions: PluginPermissions = PluginPermissions()
 )
 
+@Serializable
+data class PluginManifestFile(
+    val version: Int = 1,
+    val plugins: List<PluginManifest> = emptyList()
+)
+
+@Serializable
+data class DiscoveredPlugin(
+    val module: String = "",
+    @SerialName("declared_permissions") val declaredPermissions: PluginPermissions? = null
+)
+
+/** Display model built from the authoritative manifest (or marked unofficial for local files). */
+data class PluginDescriptor(
+    val module: String,
+    val id: String,
+    val title: String,
+    val description: String,
+    val version: String,
+    val publisher: String,
+    val source: String,
+    val hubReviewed: Boolean = false,
+    val hash: String = "",
+    val actionLabel: String = "Run",
+    val confirmRun: Boolean = false,
+    val confirmTitle: String = "",
+    val confirmMessage: String = "",
+    val permissions: PluginPermissions = PluginPermissions()
+) {
+    val isCustom: Boolean get() = module.startsWith("custom.")
+    val isBuiltIn: Boolean get() = source == "built-in"
+    val isUnofficial: Boolean get() = source == "unofficial"
+}
+
+/** Schema field returned by plugin build_ui(). */
 @Serializable
 data class PluginStyleOption(
     val id: String = "",
@@ -34,7 +102,6 @@ data class PluginStyleOption(
     @SerialName("text_hex") val textHex: String = ""
 )
 
-/** One dynamic field rendered by a plugin's settings page from its `build_ui()` schema. */
 @Serializable
 data class PluginUiField(
     val type: String,
@@ -57,7 +124,6 @@ data class PluginUiSchema(
     val settings: Map<String, PluginUiField> = emptyMap()
 )
 
-/** Parsed SDK action request forwarded by the Python transport bridge. */
 data class PluginActionRequest(
     val requestId: String,
     val action: String,
@@ -72,10 +138,7 @@ data class PluginRunOutcome(
     val logs: List<String>
 )
 
-/**
- * Explicit per-run approval captured by the Scripts UI confirmation dialog.
- * Never persisted and never inferred from script-supplied action_type values.
- */
+/** Explicit per-run approval captured by the plugin confirmation dialog. Never persisted. */
 data class PluginRunApproval(
     val approved: Boolean = false
 ) {
@@ -85,7 +148,6 @@ data class PluginRunApproval(
     }
 }
 
-/** Pure JSON helpers, usable from JVM unit tests without Chaquopy. */
 object PluginJson {
     val json: Json = Json {
         ignoreUnknownKeys = true
@@ -94,33 +156,28 @@ object PluginJson {
     }
 
     val EPHEMERAL_FIELD_TYPES = setOf("music_picker", "location_picker", "gif_picker")
-    private val pluginModulePattern = Regex("^plugins\\.[A-Za-z_][A-Za-z0-9_]*$")
-    private val pluginIdPattern = Regex("^[A-Za-z0-9_.-]{1,64}$")
+    private val modulePattern = Regex("^(plugins|custom)\\.[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
     fun isEphemeralType(type: String): Boolean =
         type.lowercase() in EPHEMERAL_FIELD_TYPES
 
-    fun parsePlugins(raw: String): List<PluginDescriptor> {
+    fun parseDiscoveredPlugins(raw: String): List<DiscoveredPlugin> {
         val decoded = runCatching {
-            json.decodeFromString(ListSerializer(PluginDescriptor.serializer()), raw)
+            json.decodeFromString(ListSerializer(DiscoveredPlugin.serializer()), raw)
         }.getOrElse { return emptyList() }
-        val byId = LinkedHashMap<String, PluginDescriptor>()
+        val byModule = LinkedHashMap<String, DiscoveredPlugin>()
         for (item in decoded) {
-            if (!pluginModulePattern.matches(item.module)) continue
-            if (!pluginIdPattern.matches(item.id)) continue
-            if (item.title.isBlank()) continue
-            val safe = item.copy(
-                title = item.title.trim().take(80),
-                description = item.description.trim().take(300),
-                version = item.version.trim().take(32).ifBlank { "0.0.0" },
-                actionLabel = item.actionLabel.trim().take(40).ifBlank { "Run" },
-                confirmTitle = item.confirmTitle.trim().take(80),
-                confirmMessage = item.confirmMessage.trim().take(200)
-            )
-            byId.putIfAbsent(safe.id, safe)
+            if (!modulePattern.matches(item.module)) continue
+            byModule.putIfAbsent(item.module, item)
         }
-        return byId.values.toList()
+        return byModule.values.toList()
     }
+
+    fun parseManifestFile(raw: String): PluginManifestFile =
+        json.decodeFromString(PluginManifestFile.serializer(), raw)
+
+    fun parseManifest(raw: String): PluginManifest =
+        json.decodeFromString(PluginManifest.serializer(), raw)
 
     fun parseUiSchema(raw: String): PluginUiSchema {
         val schema = json.decodeFromString(PluginUiSchema.serializer(), raw)
@@ -130,8 +187,6 @@ object PluginJson {
         ) {
             return schema
         }
-        // Picker sessions contain one-shot IDs and must never be persisted, regardless of the
-        // schema flag supplied by a plugin.
         val normalized = LinkedHashMap<String, PluginUiField>()
         for ((key, field) in schema.settings) {
             normalized[key] = if (isEphemeralType(field.type) && field.persistent) {
@@ -154,10 +209,6 @@ object PluginJson {
         )
     }
 
-    /**
-     * Values for `run(sdk, options, log)`: start from field defaults, overlay
-     * persisted values only for `persistent = true` fields, then explicit input.
-     */
     fun optionsPayload(
         schema: PluginUiSchema,
         persistedValues: Map<String, JsonElement> = emptyMap(),

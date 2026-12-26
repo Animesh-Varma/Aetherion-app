@@ -1,6 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,6 +22,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
@@ -55,12 +58,23 @@ data class GifPickerUiState(
     val error: String? = null
 )
 
+enum class PluginConsentAction { OPEN, ENABLE, INSTALL }
+
+data class PendingPluginConsent(
+    val descriptor: PluginDescriptor,
+    val action: PluginConsentAction,
+    val permissionsExpanded: Boolean = false
+)
+
 data class PluginsUiState(
     val plugins: List<PluginDescriptor> = emptyList(),
     val loadingPlugins: Boolean = true,
     val pluginLoadError: String? = null,
+    val pluginMessage: String? = null,
+    val pluginMessageIsError: Boolean = false,
     val enabledPluginIds: Set<String> = emptySet(),
     val selectedPluginId: String? = null,
+    val loadedPluginId: String? = null,
     val schema: PluginUiSchema? = null,
     val values: Map<String, JsonElement> = emptyMap(),
     val persistedValues: Map<String, JsonElement> = emptyMap(),
@@ -75,7 +89,8 @@ data class PluginsUiState(
     val locationPicker: LocationPickerUiState = LocationPickerUiState(),
     val gifPicker: GifPickerUiState = GifPickerUiState(),
     val hubLoading: Boolean = false,
-    val hubOfflineMessage: String? = null
+    val hubOfflineMessage: String? = null,
+    val pendingConsent: PendingPluginConsent? = null
 )
 
 @HiltViewModel
@@ -83,9 +98,12 @@ class PluginsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dispatcher: PluginActionDispatcher,
     private val store: PluginPersistenceStore,
+    private val secretStore: PluginSecretStore,
+    private val manifestRepository: PluginManifestRepository,
     private val sessionWarmUp: SessionWarmUp,
     private val notesPickerClient: NotesPickerClient,
-    private val hubRepository: PluginHubRepository
+    private val hubRepository: PluginHubRepository,
+    private val pluginFiles: PluginFiles
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PluginsUiState())
@@ -93,6 +111,8 @@ class PluginsViewModel @Inject constructor(
 
     private val lock = Any()
     private val logId = AtomicLong(0)
+    private var pendingStagedImport: StagedPluginImport? = null
+    private val unofficialSessionConsent = mutableMapOf<String, String>()
 
     init {
         loadPlugins()
@@ -101,24 +121,25 @@ class PluginsViewModel @Inject constructor(
 
     fun loadPlugins() {
         synchronized(lock) {
-            _state.value = _state.value.copy(
-                loadingPlugins = true,
-                pluginLoadError = null
-            )
+            _state.value = _state.value.copy(loadingPlugins = true, pluginLoadError = null)
         }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { PluginRuntime.listPlugins(context) }
+                runCatching {
+                    val discovered = PluginRuntime.listPlugins(context)
+                    val all = manifestRepository.resolveAll(discovered)
+                    val visible = all.filterNot { store.isDeleted(it.id) }
+                    visible to visible.filter { store.isEnabled(it.id) }.map { it.id }.toSet()
+                }
             }
-            result.onSuccess { plugins ->
-                val enabled = plugins.filter { store.isEnabled(it.id) }.map { it.id }.toSet()
+            result.onSuccess { (plugins, enabled) ->
                 synchronized(lock) {
                     val selected = _state.value.selectedPluginId
                         ?.takeIf { id -> plugins.any { it.id == id } }
                     _state.value = _state.value.copy(
                         plugins = plugins,
                         loadingPlugins = false,
-                        pluginLoadError = if (plugins.isEmpty()) "No plugins found." else null,
+                        pluginLoadError = if (plugins.isEmpty()) "No installed plugins." else null,
                         enabledPluginIds = enabled,
                         selectedPluginId = selected
                     )
@@ -145,49 +166,85 @@ class PluginsViewModel @Inject constructor(
             val result = withContext(Dispatchers.IO) {
                 runCatching { hubRepository.load() }
             }
-            val message = result.getOrNull()
-            val offlineMessage = when (message) {
-                is PluginHubResult.Offline -> PluginLogSanitizer.sanitize(message.message)
-                is PluginHubResult.Failed -> PluginLogSanitizer.sanitize(message.message)
+            val hub = result.getOrNull()
+            val offlineMessage = when (hub) {
+                is PluginHubResult.Offline -> PluginLogSanitizer.sanitize(hub.message)
+                is PluginHubResult.Failed -> PluginLogSanitizer.sanitize(hub.message)
                 is PluginHubResult.Available -> null
                 null -> PluginLogSanitizer.sanitize(
-                    result.exceptionOrNull()?.message ?: "The plugin hub repository isn't online yet."
+                    result.exceptionOrNull()?.message ?: "Plugin Hub is not available in this build yet."
                 )
             }
             synchronized(lock) {
                 _state.value = _state.value.copy(
                     hubLoading = false,
-                    hubOfflineMessage = if (offlineMessage == null) {
-                        null
-                    } else {
-                        offlineMessage.ifBlank {
-                            "The plugin hub repository isn't online yet."
-                        }
-                    }
+                    hubOfflineMessage = offlineMessage?.ifBlank { null }
                 )
             }
         }
     }
 
-    fun togglePlugin(pluginId: String, enabled: Boolean) {
-        val current = _state.value
-        if (!current.plugins.any { it.id == pluginId }) return
-        if (current.running && current.selectedPluginId == pluginId) return
-        store.setEnabled(pluginId, enabled)
-        synchronized(lock) {
-            val ids = _state.value.enabledPluginIds.toMutableSet()
-            if (enabled) ids.add(pluginId) else ids.remove(pluginId)
-            _state.value = _state.value.copy(enabledPluginIds = ids)
+    private fun consentRequired(descriptor: PluginDescriptor): Boolean {
+        if (descriptor.isUnofficial) {
+            return unofficialSessionConsent[descriptor.module] != descriptor.hash
         }
+        if (descriptor.hubReviewed && store.isHubOptOut()) {
+            val previous = store.grantedPermissions(descriptor.id)
+            if (previous == null || !descriptor.permissions.expandedFrom(previous)) {
+                return false
+            }
+        }
+        return !store.hasConsent(
+            descriptor.id,
+            descriptor.version,
+            descriptor.hash,
+            descriptor.permissions
+        )
     }
 
-    fun openPlugin(pluginId: String) {
+    private fun consentExpanded(descriptor: PluginDescriptor): Boolean {
+        if (!descriptor.hubReviewed) return false
+        val previous = store.grantedPermissions(descriptor.id) ?: return true
+        return descriptor.permissions.expandedFrom(previous)
+    }
+
+    fun requestOpenPlugin(pluginId: String) {
         val current = _state.value
         if (current.running) return
         val descriptor = current.plugins.firstOrNull { it.id == pluginId } ?: return
+        if (descriptor.id in current.enabledPluginIds && consentRequired(descriptor)) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    pendingConsent = PendingPluginConsent(
+                        descriptor = descriptor,
+                        action = PluginConsentAction.OPEN,
+                        permissionsExpanded = consentExpanded(descriptor)
+                    )
+                )
+            }
+            return
+        }
+        openPluginInternal(descriptor)
+    }
+
+    private fun openPluginInternal(descriptor: PluginDescriptor) {
+        val current = _state.value
+        if (current.loadedPluginId == descriptor.id && current.schema != null) {
+            synchronized(lock) {
+                _state.value = current.copy(
+                    selectedPluginId = descriptor.id,
+                    profileView = null,
+                    musicPicker = MusicPickerUiState(),
+                    locationPicker = LocationPickerUiState(),
+                    gifPicker = GifPickerUiState()
+                )
+            }
+            return
+        }
         synchronized(lock) {
             _state.value = _state.value.copy(
                 selectedPluginId = descriptor.id,
+                loadedPluginId = null,
                 schema = null,
                 values = emptyMap(),
                 persistedValues = emptyMap(),
@@ -206,7 +263,7 @@ class PluginsViewModel @Inject constructor(
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
                     val schema = PluginRuntime.loadUi(context, descriptor.module)
-                    val persisted = store.load(descriptor.module, schema)
+                    val persisted = loadPersisted(descriptor, schema)
                     val initial = PluginJson.optionsPayload(schema, persisted, emptyMap()).toMap()
                     Triple(schema, persisted, initial)
                 }
@@ -219,6 +276,7 @@ class PluginsViewModel @Inject constructor(
                         values = initial,
                         persistedValues = persisted,
                         loadingSchema = false,
+                        loadedPluginId = descriptor.id,
                         errorMessage = null
                     )
                 }
@@ -238,24 +296,261 @@ class PluginsViewModel @Inject constructor(
         }
     }
 
+    private fun loadPersisted(descriptor: PluginDescriptor, schema: PluginUiSchema): Map<String, JsonElement> {
+        val result = LinkedHashMap<String, JsonElement>()
+        if (descriptor.permissions.storage) {
+            result.putAll(store.load(descriptor.module, schema))
+            for (secretKey in descriptor.permissions.secrets) {
+                val field = schema.settings[secretKey] ?: continue
+                val secret = secretStore.get(descriptor.id, secretKey) ?: continue
+                if (field.persistent) {
+                    result[secretKey] = JsonPrimitive(secret)
+                }
+            }
+        }
+        return result
+    }
+
     fun closePlugin() {
         if (_state.value.running) return
         synchronized(lock) {
             _state.value = _state.value.copy(
                 selectedPluginId = null,
-                schema = null,
-                values = emptyMap(),
-                persistedValues = emptyMap(),
                 loadingSchema = false,
-                logs = emptyList(),
-                resultMessage = null,
-                resultOk = null,
-                errorMessage = null,
                 profileView = null,
                 musicPicker = MusicPickerUiState(),
                 locationPicker = LocationPickerUiState(),
                 gifPicker = GifPickerUiState()
             )
+        }
+    }
+
+    fun requestTogglePlugin(pluginId: String, enabled: Boolean) {
+        val current = _state.value
+        val descriptor = current.plugins.firstOrNull { it.id == pluginId } ?: return
+        if (current.running && current.selectedPluginId == pluginId) return
+        if (!enabled) {
+            disablePlugin(descriptor)
+            return
+        }
+        if (consentRequired(descriptor)) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    pendingConsent = PendingPluginConsent(
+                        descriptor = descriptor,
+                        action = PluginConsentAction.ENABLE,
+                        permissionsExpanded = consentExpanded(descriptor)
+                    )
+                )
+            }
+        } else {
+            setEnabled(descriptor, true)
+        }
+    }
+
+    private fun disablePlugin(descriptor: PluginDescriptor) {
+        store.setEnabled(descriptor.id, false)
+        store.clearConsent(descriptor.id)
+        secretStore.removeAll(descriptor.id)
+        unofficialSessionConsent.remove(descriptor.module)
+        synchronized(lock) {
+            val current = _state.value
+            val ids = current.enabledPluginIds.toMutableSet()
+            ids.remove(descriptor.id)
+            val secretKeys = descriptor.permissions.secrets.toSet()
+            _state.value = current.copy(
+                enabledPluginIds = ids,
+                values = if (secretKeys.isEmpty()) current.values else current.values - secretKeys,
+                persistedValues = if (secretKeys.isEmpty()) current.persistedValues else current.persistedValues - secretKeys
+            )
+        }
+    }
+
+    private fun setEnabled(descriptor: PluginDescriptor, enabled: Boolean) {
+        store.setEnabled(descriptor.id, enabled)
+        synchronized(lock) {
+            val ids = _state.value.enabledPluginIds.toMutableSet()
+            if (enabled) ids.add(descriptor.id) else ids.remove(descriptor.id)
+            _state.value = _state.value.copy(enabledPluginIds = ids)
+        }
+    }
+
+    fun confirmConsent(dontShowAgainForHub: Boolean) {
+        val pending = _state.value.pendingConsent ?: return
+        val descriptor = pending.descriptor
+        if (pending.action == PluginConsentAction.INSTALL) {
+            val staged = pendingStagedImport
+            pendingStagedImport = null
+            synchronized(lock) {
+                _state.value = _state.value.copy(pendingConsent = null)
+            }
+            if (staged == null) return
+            installStaged(staged, descriptor)
+            return
+        }
+        if (descriptor.isUnofficial) {
+            unofficialSessionConsent[descriptor.module] = descriptor.hash
+        } else {
+            store.saveConsent(descriptor.id, descriptor.version, descriptor.hash, descriptor.permissions)
+            if (descriptor.hubReviewed && dontShowAgainForHub) {
+                store.setHubOptOut(true)
+            }
+        }
+        synchronized(lock) {
+            _state.value = _state.value.copy(pendingConsent = null)
+        }
+        when (pending.action) {
+            PluginConsentAction.OPEN -> openPluginInternal(descriptor)
+            PluginConsentAction.ENABLE -> {
+                setEnabled(descriptor, true)
+                if (_state.value.loadedPluginId == descriptor.id) {
+                    openPluginInternal(descriptor)
+                }
+            }
+            PluginConsentAction.INSTALL -> Unit
+        }
+    }
+
+    fun cancelConsent() {
+        val pending = _state.value.pendingConsent ?: return
+        if (pending.action == PluginConsentAction.INSTALL) {
+            pendingStagedImport?.let { pluginFiles.cancelStaged(it) }
+            pendingStagedImport = null
+        }
+        synchronized(lock) {
+            _state.value = _state.value.copy(pendingConsent = null)
+        }
+    }
+
+    fun importCustomPlugin(uri: Uri) {
+        if (_state.value.running) return
+        synchronized(lock) {
+            _state.value = _state.value.copy(pluginMessage = null, pluginMessageIsError = false)
+        }
+        viewModelScope.launch {
+            val prepared = withContext(Dispatchers.IO) { pluginFiles.stageImport(uri) }
+            when (prepared) {
+                is PluginPrepareResult.Failure -> synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        pluginMessage = PluginLogSanitizer.sanitize(prepared.message),
+                        pluginMessageIsError = true
+                    )
+                }
+                is PluginPrepareResult.Staged -> {
+                    val staged = prepared.staged
+                    val declared = withContext(Dispatchers.IO) {
+                        PluginRuntime.inspectPluginFile(context, staged.tempFile.absolutePath)
+                    }
+                    if (declared == null) {
+                        withContext(Dispatchers.IO) { pluginFiles.cancelStaged(staged) }
+                        synchronized(lock) {
+                            _state.value = _state.value.copy(
+                                pluginMessage = "Could not load plugin. Check its metadata and code.",
+                                pluginMessageIsError = true
+                            )
+                        }
+                        return@launch
+                    }
+                    pendingStagedImport = staged
+                    val descriptor = manifestRepository.unofficialDescriptor(staged, declared)
+                    synchronized(lock) {
+                        _state.value = _state.value.copy(
+                            pendingConsent = PendingPluginConsent(
+                                descriptor = descriptor,
+                                action = PluginConsentAction.INSTALL
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun installStaged(staged: StagedPluginImport, descriptor: PluginDescriptor) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { pluginFiles.commitStaged(staged) }
+            when (result) {
+                is PluginImportResult.Failure -> synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        pluginMessage = PluginLogSanitizer.sanitize(result.message),
+                        pluginMessageIsError = true
+                    )
+                }
+                is PluginImportResult.Success -> {
+                    val listed = withContext(Dispatchers.IO) {
+                        runCatching { PluginRuntime.listPlugins(context) }.getOrNull()
+                    }.orEmpty()
+                    if (listed.none { it.module == result.moduleName }) {
+                        withContext(Dispatchers.IO) { pluginFiles.deleteCustomPlugin(result.moduleName) }
+                        synchronized(lock) {
+                            _state.value = _state.value.copy(
+                                pluginMessage = "Could not load plugin. Check its metadata and code.",
+                                pluginMessageIsError = true
+                            )
+                        }
+                        return@launch
+                    }
+                    secretStore.removeAll(descriptor.id)
+                    store.clearPluginState(descriptor.id, descriptor.module)
+                    store.setDeleted(descriptor.id, false)
+                    unofficialSessionConsent[descriptor.module] = descriptor.hash
+                    setEnabled(descriptor, true)
+                    synchronized(lock) {
+                        _state.value = _state.value.copy(
+                            pluginMessage = "Plugin added.",
+                            pluginMessageIsError = false
+                        )
+                    }
+                    loadPlugins()
+                }
+            }
+        }
+    }
+
+    fun deletePlugin(pluginId: String) {
+        val descriptor = _state.value.plugins.firstOrNull { it.id == pluginId } ?: return
+        if (_state.value.running && _state.value.selectedPluginId == pluginId) return
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (descriptor.isCustom) {
+                        pluginFiles.deleteCustomPlugin(descriptor.module)
+                    }
+                    secretStore.removeAll(descriptor.id)
+                    store.clearPluginState(descriptor.id, descriptor.module)
+                    store.setDeleted(descriptor.id, true)
+                }.exceptionOrNull()
+            }
+            if (error != null) {
+                synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        pluginMessage = "Could not remove plugin.",
+                        pluginMessageIsError = true
+                    )
+                }
+                return@launch
+            }
+            unofficialSessionConsent.remove(descriptor.module)
+            synchronized(lock) {
+                val current = _state.value
+                val wasSelected = current.selectedPluginId == descriptor.id ||
+                    current.loadedPluginId == descriptor.id
+                _state.value = current.copy(
+                    pluginMessage = "${descriptor.title} removed.",
+                    pluginMessageIsError = false,
+                    selectedPluginId = if (current.selectedPluginId == descriptor.id) null else current.selectedPluginId,
+                    loadedPluginId = if (current.loadedPluginId == descriptor.id) null else current.loadedPluginId,
+                    schema = if (wasSelected) null else current.schema,
+                    values = if (wasSelected) emptyMap() else current.values,
+                    persistedValues = if (wasSelected) emptyMap() else current.persistedValues,
+                    logs = if (wasSelected) emptyList() else current.logs,
+                    profileView = if (wasSelected) null else current.profileView,
+                    resultMessage = if (wasSelected) null else current.resultMessage,
+                    resultOk = if (wasSelected) null else current.resultOk,
+                    errorMessage = if (wasSelected) null else current.errorMessage
+                )
+            }
+            loadPlugins()
         }
     }
 
@@ -267,7 +562,9 @@ class PluginsViewModel @Inject constructor(
         synchronized(lock) {
             val current = _state.value
             if (current.running) return
-            val persistable = PluginPersistenceCodec.isPersistable(field)
+            val persistable = PluginPersistenceCodec.isPersistable(field) &&
+                descriptor.permissions.storage
+            val isSecret = key in descriptor.permissions.secrets
             val newValues = current.values + (key to value)
             val newPersisted = if (persistable) {
                 current.persistedValues + (key to value)
@@ -279,7 +576,13 @@ class PluginsViewModel @Inject constructor(
                 persistedValues = newPersisted
             )
             if (persistable) {
-                store.save(descriptor.module, schema, newPersisted)
+                if (isSecret) {
+                    val text = (value as? JsonPrimitive)?.contentOrNull
+                    secretStore.set(descriptor.id, key, text)
+                } else {
+                    val regular = newPersisted.filterKeys { it !in descriptor.permissions.secrets }
+                    store.save(descriptor.module, schema, regular)
+                }
             }
         }
     }
@@ -545,24 +848,6 @@ class PluginsViewModel @Inject constructor(
         }
     }
 
-    fun resetDefaults() {
-        val schema = _state.value.schema ?: return
-        val descriptor = selectedDescriptor() ?: return
-        synchronized(lock) {
-            if (_state.value.running) return
-            store.clear(descriptor.module)
-            val defaults = PluginJson.optionsPayload(schema, emptyMap(), emptyMap()).toMap()
-            _state.value = _state.value.copy(
-                values = defaults,
-                persistedValues = emptyMap(),
-                resultMessage = null,
-                resultOk = null,
-                errorMessage = null,
-                profileView = null
-            )
-        }
-    }
-
     fun clearLogs() {
         synchronized(lock) {
             _state.value = _state.value.copy(logs = emptyList())
@@ -589,7 +874,6 @@ class PluginsViewModel @Inject constructor(
                 gifPicker = GifPickerUiState()
             )
         }
-        // Reuse the existing normal read-only warm-up; one-shot guard prevents duplicates.
         sessionWarmUp.trigger()
 
         viewModelScope.launch {
@@ -604,7 +888,8 @@ class PluginsViewModel @Inject constructor(
                                 dispatcher.handle(
                                     request = request,
                                     approval = approval,
-                                    hostLog = { message -> appendLog(message) }
+                                    hostLog = { message -> appendLog(message) },
+                                    permissions = descriptor.permissions
                                 )
                             }
                         },
@@ -654,11 +939,13 @@ class PluginsViewModel @Inject constructor(
             val last = current.logs.lastOrNull()
             if (last != null && last.text == text && now - last.timestamp in 0..200) return
             val entry = PluginLogEntry(
-                id = logId.incrementAndGet(),
+                id = logCounter.incrementAndGet(),
                 timestamp = now,
                 text = text
             )
             _state.value = current.copy(logs = (current.logs + entry).takeLast(500))
         }
     }
+
+    private val logCounter = logId
 }

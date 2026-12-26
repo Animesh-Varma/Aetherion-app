@@ -1,5 +1,8 @@
 package dev.animeshvarma.aetherion.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,15 +15,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -33,10 +45,13 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -47,7 +62,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.animeshvarma.aetherion.MainViewModel
+import androidx.compose.material3.Checkbox
+import dev.animeshvarma.aetherion.plugins.PendingPluginConsent
+import dev.animeshvarma.aetherion.plugins.PluginConsentAction
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
+import dev.animeshvarma.aetherion.plugins.PluginPermissions
 import dev.animeshvarma.aetherion.plugins.PluginsUiState
 import dev.animeshvarma.aetherion.plugins.PluginsViewModel
 
@@ -61,10 +80,19 @@ fun PluginsScreen(
     viewModel: PluginsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_INSTALLED) }
+    val installedListState = rememberLazyListState()
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) viewModel.importCustomPlugin(uri)
+    }
+    var pendingDelete by remember { mutableStateOf<PluginDescriptor?>(null) }
+    var showImportWarning by remember { mutableStateOf(false) }
+
     val selectedPlugin = state.selectedPluginId?.let { id ->
         state.plugins.firstOrNull { it.id == id }
     }
-
     if (selectedPlugin != null) {
         PluginSettingsScreen(
             plugin = selectedPlugin,
@@ -72,7 +100,7 @@ fun PluginsScreen(
             state = state,
             mainViewModel = mainViewModel,
             onBack = viewModel::closePlugin,
-            onRetryLoad = { viewModel.openPlugin(selectedPlugin.id) },
+            onRetryLoad = { viewModel.requestOpenPlugin(selectedPlugin.id) },
             onUpdateField = viewModel::updateField,
             onClearField = viewModel::clearPickerField,
             onOpenMusicPicker = viewModel::openMusicPicker,
@@ -95,7 +123,65 @@ fun PluginsScreen(
         return
     }
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(TAB_INSTALLED) }
+    pendingDelete?.let { plugin ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete ${plugin.title}?") },
+            text = {
+                Text(
+                    "This removes the plugin from Installed and clears its saved settings. " +
+                        if (plugin.module.startsWith("custom.")) {
+                            "The imported plugin file will be deleted."
+                        } else {
+                            "Built-in plugins require a reinstall to restore after removal."
+                        }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    viewModel.deletePlugin(plugin.id)
+                }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showImportWarning) {
+        AlertDialog(
+            onDismissRequest = { showImportWarning = false },
+            title = { Text("Add a custom plugin?") },
+            text = {
+                Text(
+                    "Custom plugins run inside Aetherion's Python runtime with the same app permissions. " +
+                        "Only add plugin files you trust. Choose a .py or .pyc file with valid plugin metadata."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showImportWarning = false
+                    importLauncher.launch("*/*")
+                }) {
+                    Text("Choose file")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportWarning = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    state.pendingConsent?.let { pending ->
+        PluginConsentDialog(
+            pending = pending,
+            onConfirm = { dontShowAgain -> viewModel.confirmConsent(dontShowAgain) },
+            onCancel = viewModel::cancelConsent
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -131,12 +217,15 @@ fun PluginsScreen(
                 )
             }
             when (selectedTab) {
-                TAB_HUB -> PluginHubTab(state = state, onRefresh = viewModel::refreshHub)
+                TAB_HUB -> PluginHubTab(state = state)
                 else -> PluginInstalledTab(
                     state = state,
+                    listState = installedListState,
                     onRetry = viewModel::loadPlugins,
-                    onToggle = viewModel::togglePlugin,
-                    onOpen = viewModel::openPlugin
+                    onToggle = viewModel::requestTogglePlugin,
+                    onOpen = viewModel::requestOpenPlugin,
+                    onAddPlugin = { showImportWarning = true },
+                    onDeletePlugin = { plugin -> pendingDelete = plugin }
                 )
             }
         }
@@ -146,9 +235,12 @@ fun PluginsScreen(
 @Composable
 private fun PluginInstalledTab(
     state: PluginsUiState,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     onRetry: () -> Unit,
     onToggle: (String, Boolean) -> Unit,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    onAddPlugin: () -> Unit,
+    onDeletePlugin: (PluginDescriptor) -> Unit
 ) {
     when {
         state.loadingPlugins && state.plugins.isEmpty() -> {
@@ -161,48 +253,89 @@ private fun PluginInstalledTab(
             }
         }
 
-        state.plugins.isEmpty() -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = state.pluginLoadError ?: "No plugins installed.",
-                        color = if (state.pluginLoadError != null) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = onRetry) { Text("Retry") }
-                }
-            }
-        }
-
         else -> {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(items = state.plugins, key = { it.id }) { plugin ->
-                    PluginInstalledCard(
-                        plugin = plugin,
-                        enabled = plugin.id in state.enabledPluginIds,
-                        togglingEnabled = !state.running,
-                        onToggle = { checked -> onToggle(plugin.id, checked) },
-                        onOpen = { onOpen(plugin.id) }
-                    )
+                item(key = "add_plugin") {
+                    OutlinedButton(
+                        onClick = onAddPlugin,
+                        enabled = !state.running,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "plugins-add" }
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add plugin")
+                    }
+                }
+                state.pluginMessage?.let { message ->
+                    item(key = "plugin_message") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = "plugins-message" },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (state.pluginMessageIsError) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (state.pluginMessageIsError) {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+                if (state.plugins.isEmpty()) {
+                    item(key = "empty_plugins") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = state.pluginLoadError ?: "No installed plugins.",
+                                color = if (state.pluginLoadError != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = onRetry) { Text("Retry") }
+                        }
+                    }
+                } else {
+                    items(items = state.plugins, key = { it.id }) { plugin ->
+                        PluginInstalledCard(
+                            plugin = plugin,
+                            enabled = plugin.id in state.enabledPluginIds,
+                            togglingEnabled = !state.running,
+                            onToggle = { checked -> onToggle(plugin.id, checked) },
+                            onOpen = { onOpen(plugin.id) },
+                            onDelete = { onDeletePlugin(plugin) }
+                        )
+                    }
                 }
                 item(key = "installed_footer") {
                     Text(
-                        text = "Plugins are bundled from the app's Python plugins package. " +
-                            "Open Settings to configure a plugin.",
+                        text = "Bundled plugins are built into Aetherion. " +
+                            "Custom plugins run in the app's Python runtime; only add files you trust.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp)
@@ -219,32 +352,73 @@ private fun PluginInstalledCard(
     enabled: Boolean,
     togglingEnabled: Boolean,
     onToggle: (Boolean) -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    onDelete: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { contentDescription = "plugin-card:${plugin.id}" }
-            .clickable(onClick = onOpen),
+            .semantics { contentDescription = "plugin-card:${plugin.id}" },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpen)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = plugin.title,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(Modifier.size(8.dp))
+                        Spacer(Modifier.width(8.dp))
+                        if (plugin.version.isNotBlank() && !plugin.isUnofficial) {
+                            Text(
+                                text = "v${plugin.version}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (plugin.isUnofficial) {
+                            Spacer(Modifier.width(8.dp))
+                            PluginSourceBadge(plugin)
+                        }
+                    }
+                    if (plugin.isBuiltIn) {
+                        Spacer(Modifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PluginSourceBadge(plugin)
+                            if (plugin.publisher.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "by ${plugin.publisher}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else if (plugin.hubReviewed && plugin.publisher.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "v${plugin.version}",
+                            text = "by ${plugin.publisher}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (plugin.isUnofficial) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "File SHA-256: ${plugin.hash.take(16)}…",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -261,37 +435,61 @@ private fun PluginInstalledCard(
                         )
                     }
                 }
+                Spacer(Modifier.width(10.dp))
                 Switch(
                     checked = enabled,
                     onCheckedChange = onToggle,
                     enabled = togglingEnabled,
                     modifier = Modifier.semantics {
-                        contentDescription = "plugin-toggle:${plugin.id}"
+                        contentDescription = if (enabled) {
+                            "Disable ${plugin.title}"
+                        } else {
+                            "Enable ${plugin.title}"
+                        }
                     }
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = if (enabled) "Enabled" else "Disabled",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (enabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-                TextButton(
-                    onClick = onOpen,
-                    modifier = Modifier.semantics {
-                        contentDescription = "plugin-settings:${plugin.id}"
-                    }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .clickable(enabled = togglingEnabled) { onToggle(!enabled) }
+                        .semantics {
+                            contentDescription = "plugin-status-toggle:${plugin.id}"
+                        }
                 ) {
-                    Text("Settings")
+                    Text(
+                        text = if (enabled) "Enabled" else "Disabled",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onOpen,
+                        modifier = Modifier.semantics {
+                            contentDescription = "plugin-settings:${plugin.id}"
+                        }
+                    ) {
+                        Text("Settings")
+                    }
+                    TextButton(
+                        onClick = onDelete,
+                        modifier = Modifier.semantics {
+                            contentDescription = "plugin-delete:${plugin.id}"
+                        }
+                    ) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -299,9 +497,154 @@ private fun PluginInstalledCard(
 }
 
 @Composable
+private fun PluginSourceBadge(plugin: PluginDescriptor) {
+    val label = when {
+        plugin.hubReviewed -> "Hub reviewed"
+        plugin.isBuiltIn -> "Built-in"
+        else -> "Unofficial — at your own risk"
+    }
+    val description = when {
+        plugin.hubReviewed ->
+            "Hub reviewed plugin from the authoritative Aetherion Hub manifest; not a security guarantee"
+        plugin.isBuiltIn -> "Built-in plugin from Aetherion's app-owned manifest"
+        else -> "Unofficial plugin — at your own risk"
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.semantics {
+            contentDescription = "plugin-source:${plugin.id}: ${description}"
+        }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun PluginConsentDialog(
+    pending: PendingPluginConsent,
+    onConfirm: (dontShowAgainForHub: Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    val plugin = pending.descriptor
+    var dontShowAgain by remember { mutableStateOf(false) }
+    val title = when (pending.action) {
+        PluginConsentAction.INSTALL -> "Install ${plugin.title}?"
+        PluginConsentAction.ENABLE -> "Enable ${plugin.title}?"
+        PluginConsentAction.OPEN -> "Allow ${plugin.title}?"
+    }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ConsentLine("Title", plugin.title)
+                ConsentLine("Version", if (plugin.isUnofficial) "Unverified" else plugin.version)
+                ConsentLine("Publisher", if (plugin.isUnofficial) "Unverified" else plugin.publisher)
+                ConsentLine(
+                    "Source",
+                    when {
+                        plugin.isUnofficial -> "Local file"
+                        plugin.hubReviewed -> "Aetherion Hub"
+                        else -> "Built-in"
+                    }
+                )
+                ConsentLine("Bundle SHA-256", plugin.hash.ifBlank { "Not available" })
+                ConsentLine("Permissions", permissionSummary(plugin.permissions))
+                if (pending.permissionsExpanded) {
+                    Text(
+                        text = "This update asks for additional permissions.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Text(
+                    text = "Plugins run in-process in Aetherion's Python runtime with app permissions; " +
+                        "Python plugins are not sandboxed.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (plugin.isUnofficial) {
+                    Text(
+                        text = "Unofficial plugin — at your own risk. It has no authoritative Hub manifest.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else if (plugin.hubReviewed) {
+                    Text(
+                        text = "Hub reviewed means listed in the authoritative Aetherion Hub manifest; it is not a security guarantee.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (plugin.hubReviewed) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = dontShowAgain,
+                            onCheckedChange = { dontShowAgain = it }
+                        )
+                        Text(
+                            text = "Don't show this again for Hub plugin installs/updates",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(dontShowAgain) }) {
+                Text(
+                    when (pending.action) {
+                        PluginConsentAction.INSTALL -> "Install"
+                        PluginConsentAction.ENABLE -> "Enable"
+                        PluginConsentAction.OPEN -> "Continue"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ConsentLine(label: String, value: String) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+private fun permissionSummary(permissions: PluginPermissions): String {
+    val parts = mutableListOf<String>()
+    if (permissions.actions.isNotEmpty()) parts += "Actions: ${permissions.actions.joinToString(", ")}"
+    if (permissions.networkDomains.isNotEmpty()) {
+        parts += "Network: ${permissions.networkDomains.joinToString(", ")}"
+    }
+    if (permissions.storage) parts += "Storage: plugin settings"
+    if (permissions.secrets.isNotEmpty()) {
+        parts += "Secrets: ${permissions.secrets.joinToString(", ")}"
+    }
+    if (parts.isEmpty()) parts += "No host scopes declared"
+    return parts.joinToString(" · ")
+}
+
+@Composable
 private fun PluginHubTab(
-    state: PluginsUiState,
-    onRefresh: () -> Unit
+    state: PluginsUiState
 ) {
     Box(
         modifier = Modifier
@@ -332,28 +675,19 @@ private fun PluginHubTab(
                     Text("Checking the Hub…")
                 } else {
                     Text(
-                        text = state.hubOfflineMessage
-                            ?: "The plugin hub repository isn't online yet.",
+                        text = "Plugin Hub is not available in this build yet. " +
+                            "It will list Hub-reviewed plugins with authoritative manifests when it is online.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Plugins from the Hub repository will appear here once it is online. " +
-                            "Bundled plugins are available in the Installed tab.",
+                        text = "Bundled plugins are managed in the Installed tab.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                }
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = onRefresh,
-                    enabled = !state.hubLoading,
-                    modifier = Modifier.semantics { contentDescription = "plugin-hub-refresh" }
-                ) {
-                    Text("Check again")
                 }
             }
         }

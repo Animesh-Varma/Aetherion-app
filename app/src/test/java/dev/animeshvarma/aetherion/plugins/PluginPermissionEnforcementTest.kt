@@ -1,0 +1,129 @@
+package dev.animeshvarma.aetherion.plugins
+
+import dev.animeshvarma.aetherion.network.ExternalJsonClient
+import dev.animeshvarma.aetherion.network.ExternalJsonHttpResponse
+import dev.animeshvarma.aetherion.network.ExternalJsonTransport
+import dev.animeshvarma.aetherion.notes.NotesActionHandler
+import dev.animeshvarma.aetherion.notes.NotesClient
+import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
+import dev.animeshvarma.aetherion.notes.NotesGraphQlTransport
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PluginPermissionEnforcementTest {
+
+    private class NoopNotesTransport : NotesGraphQlTransport {
+        override suspend fun post(
+            friendlyName: String,
+            rootField: String,
+            docId: String,
+            variablesJson: String,
+            clientEndpoint: String?
+        ): NotesGraphQlHttpResult = NotesGraphQlHttpResult(200, """{"data":{}}""")
+    }
+
+    private class FakeExternalTransport : ExternalJsonTransport {
+        val urls = mutableListOf<String>()
+        override suspend fun get(url: String): ExternalJsonHttpResponse {
+            urls += url
+            return ExternalJsonHttpResponse(200, """{"ok":true}""")
+        }
+    }
+
+    private fun dispatcher(network: FakeExternalTransport = FakeExternalTransport()): PluginActionDispatcher {
+        val client = NotesClient(
+            transport = NoopNotesTransport(),
+            selfUserIdProvider = { "1001" },
+            selfUsernameProvider = { "synthetic_user" }
+        )
+        return PluginActionDispatcher(
+            handler = NotesActionHandler(client),
+            externalJsonClient = ExternalJsonClient(network)
+        )
+    }
+
+    private fun request(action: String, payload: JsonObject = JsonObject(emptyMap())) =
+        PluginActionRequest(
+            requestId = "req-1",
+            action = action,
+            actionType = "WRITE",
+            priority = "STANDARD",
+            payload = payload
+        )
+
+    @Test
+    fun undeclaredActionScopeIsRejectedBeforeHandler() = runBlocking {
+        val create = request(
+            "notes.create",
+            JsonObject(mapOf("text" to JsonPrimitive("hello")))
+        )
+        val denied = dispatcher().handle(
+            create,
+            approval = PluginRunApproval.PerRunApproved,
+            permissions = PluginPermissions(actions = listOf("profile.read"))
+        )
+        assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
+        assertEquals(
+            PluginActionDispatcher.ACTION_NOT_PERMITTED_MESSAGE,
+            denied.getValue("error_message").jsonPrimitive.content
+        )
+    }
+
+    @Test
+    fun declaredActionScopeStillRequiresPerRunApproval() = runBlocking {
+        val create = request(
+            "notes.create",
+            JsonObject(mapOf("text" to JsonPrimitive("hello")))
+        )
+        val permissions = PluginPermissions(actions = listOf("notes.create"))
+        val noApproval = dispatcher().handle(create, permissions = permissions)
+        assertEquals("FAILED", noApproval.getValue("status").jsonPrimitive.content)
+        assertTrue(
+            noApproval.getValue("error_message").jsonPrimitive.content
+                .contains("approval", ignoreCase = true)
+        )
+    }
+
+    @Test
+    fun networkDomainMustBeDeclaredAndExact() = runBlocking {
+        val transport = FakeExternalTransport()
+        val url = "https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks"
+        val request = request(
+            PluginActionDispatcher.ACTION_NET_GET_JSON,
+            JsonObject(mapOf("url" to JsonPrimitive(url)))
+        )
+        val allowed = dispatcher(transport).handle(
+            request,
+            permissions = PluginPermissions(networkDomains = listOf("ws.audioscrobbler.com"))
+        )
+        assertEquals("SUCCESS", allowed.getValue("status").jsonPrimitive.content)
+        assertEquals(1, transport.urls.size)
+
+        val deniedTransport = FakeExternalTransport()
+        val denied = dispatcher(deniedTransport).handle(
+            request,
+            permissions = PluginPermissions(networkDomains = listOf("example.com"))
+        )
+        assertEquals(
+            PluginActionDispatcher.ACTION_NOT_PERMITTED_MESSAGE,
+            denied.getValue("error_message").jsonPrimitive.content
+        )
+        assertTrue(deniedTransport.urls.isEmpty())
+
+        val httpRequest = request(
+            PluginActionDispatcher.ACTION_NET_GET_JSON,
+            JsonObject(mapOf("url" to JsonPrimitive("http://ws.audioscrobbler.com/2.0/")))
+        )
+        val deniedHttp = dispatcher().handle(
+            httpRequest,
+            permissions = PluginPermissions(networkDomains = listOf("ws.audioscrobbler.com"))
+        )
+        assertFalse(deniedHttp.getValue("status").jsonPrimitive.content == "SUCCESS")
+    }
+}
