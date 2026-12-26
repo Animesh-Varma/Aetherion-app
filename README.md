@@ -176,6 +176,8 @@ The v0.0.1 preview includes:
 |---|---|---|
 | `{last_listened_hm}` | `2 hours 15 mins`, `45 mins`, `1 hour 1 min`, `1 min` | Hours + minutes since last listened (singular-aware; under one hour shows minutes only). Unknown/no recorded timestamp → `never`. |
 | `{last_listened_mins}` | `135 mins`, `60 mins`, `1 min` | Total whole minutes since last listened. Unknown/no recorded timestamp → `never`. |
+| `{last_listened_at}` | `3 dec at 4:54 AM`, `3 dec at 12:05 AM`, `3 dec at 12:07 PM` | Wall-clock last-listened day/month + 12-hour local time (`h:mm AM/PM`, uppercase; zero-padded minutes). Unknown/no recorded timestamp → `never`. |
+| `{last_listened_at_24}` | `3 dec at 16:54`, `3 dec at 00:05`, `3 dec at 12:07` | Wall-clock last-listened day/month + 24-hour local time (`HH:MM`, zero-padded 00–23). Unknown/no recorded timestamp → `never`. |
 
   "Last listened" is persisted across plugin runs and app restarts via plugin-scoped `sdk.misc.memory_save`/`sdk.misc.memory_retrieve` (existing storage scope, capped, never logged). It updates when Euterpe observes a playing device track (observation time), uses the host's `media.now_playing` `last_played_at_ms` when local playback stops (actual stop time rather than track start), and uses the Last.fm feed `<pubDate>` when a recent track is found, else the current time. Unknown/no recorded timestamp renders `never`; text is recomputed on each run so auto-sync updates the Note when the rendered text changes.
 
