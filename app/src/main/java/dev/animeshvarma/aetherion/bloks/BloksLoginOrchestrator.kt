@@ -148,9 +148,21 @@ class BloksLoginOrchestrator(
             // Fresh-install fallback only: the captured warm direct flow has no qe/launcher calls.
             runCatching { apiClient.launcherSync() }
         }
+        if (!PasswordEncryptor.isAvailable()) {
+            observer.step(LoginStep.DEVICE, StepStatus.FAILED, "password key unavailable")
+            throw AuthFailedException(
+                "Password encryption key is unavailable, so login was stopped. No credentials were sent."
+            )
+        }
         delay(150)
 
         // ---- 2. Keystore attestation ------------------------------------
+        if (!apiClient.isKeystoreAvailable()) {
+            observer.step(LoginStep.ATTEST, StepStatus.FAILED, "keystore unavailable")
+            throw AuthFailedException(
+                "Android Keystore is unavailable, so login was stopped. No fallback auth key was used."
+            )
+        }
         observer.step(LoginStep.ATTEST, StepStatus.RUNNING, "requesting challenge")
         observer.log(TerminalLevel.INFO, "POST /api/v1/attestation/create_android_keystore/")
         val keystoreResponse = runCatching { apiClient.createAndroidKeystore() }.getOrNull()
@@ -218,9 +230,14 @@ class BloksLoginOrchestrator(
             "POST /api/v1/bloks/async_action/...send_login_request/ " +
                 "(encrypted=${PasswordEncryptor.isAvailable()})"
         )
-        val response = runCatching {
+        val response = try {
             apiClient.sendLoginRequest(cleanUsername, password, attestHeader = attestHeader)
-        }.getOrElse {
+        } catch (error: PasswordEncryptor.UnavailableException) {
+            observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "password encryption unavailable")
+            throw AuthFailedException(
+                "Password encryption is unavailable, so login was stopped. No credentials were sent."
+            )
+        } catch (_: Exception) {
             observer.step(LoginStep.SUBMIT, StepStatus.FAILED, "network error")
             throw AuthFailedException("Network request failed while submitting login.")
         }

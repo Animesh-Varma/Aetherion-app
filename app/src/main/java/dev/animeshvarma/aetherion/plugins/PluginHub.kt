@@ -140,7 +140,7 @@ object HubSnapshotPolicy {
 
 /**
  * Local-first Hub repository:
- * - bundled snapshot in APK assets shows Hub plugins without any download;
+ * - metadata snapshot in APK assets shows Hub plugins without any download;
  * - synced metadata cache (manifest + README only, never .py bundles) is loaded next launch;
  * - sync() fetches plugins/index.json and per-plugin manifest/README from the public Hub.
  */
@@ -167,7 +167,14 @@ class CachedPluginHubRepository(
         val file = cacheFile()
         if (!file.isFile) return null
         HubSnapshotPolicy.parseSnapshot(file.readText())
-    }.getOrNull()?.takeIf { it.plugins.isNotEmpty() }
+    }.getOrNull()?.takeIf { snapshot ->
+        // Ignore stale caches from earlier builds where the three plugins were bundled.
+        snapshot.plugins.isNotEmpty() && snapshot.plugins.all { entry ->
+            entry.manifest.source == "hub" &&
+                entry.manifest.hubReviewed &&
+                entry.manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)
+        }
+    }
 
     private fun loadLocal(): HubSnapshot = readCache() ?: loadBundled()
 
@@ -245,6 +252,6 @@ class CachedPluginHubRepository(
     companion object {
         const val SNAPSHOT_ASSET = "hub_snapshot.json"
         const val CACHE_FILE = "hub_cache.json"
-        const val BASE_URL = "https://raw.githubusercontent.com/Animesh-Varma/Aetherion-hub/main/"
+        const val BASE_URL = "https://raw.githubusercontent.com/Animesh-Varma/Aetherion-hub/master/"
     }
 }

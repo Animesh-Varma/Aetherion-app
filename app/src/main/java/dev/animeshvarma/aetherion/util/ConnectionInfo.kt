@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.util
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -59,10 +60,12 @@ class ConnectionInfo(private val context: Context) {
     private fun activeNetworkInfo(): NetworkInfo? =
         runCatching { connectivityManager?.activeNetworkInfo }.getOrNull()
 
+    @SuppressLint("MissingPermission")
     private fun isNrNsaOverride(): Boolean =
         runCatching { telephonyManager?.dataNetworkType }.getOrNull() ==
             TelephonyManager.NETWORK_TYPE_NR
 
+    @SuppressLint("MissingPermission")
     private fun cellularSubtypeName(): String {
         val dataType = runCatching { telephonyManager?.dataNetworkType }.getOrNull() ?: return ""
         return when (dataType) {

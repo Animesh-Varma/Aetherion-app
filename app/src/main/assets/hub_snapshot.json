@@ -6,7 +6,7 @@
       "id": "profile_viewer",
       "manifest": {
         "id": "profile_viewer",
-        "module": "plugins.profile_viewer",
+        "module": "custom.profile_viewer",
         "title": "Profile Viewer",
         "version": "0.0.1",
         "publisher": "Animesh Varma",
@@ -37,7 +37,7 @@
       "id": "set_note",
       "manifest": {
         "id": "set_note",
-        "module": "plugins.set_note",
+        "module": "custom.set_note",
         "title": "Set Note",
         "version": "0.0.1",
         "publisher": "Animesh Varma",
@@ -68,7 +68,7 @@
       "id": "euterpe",
       "manifest": {
         "id": "euterpe",
-        "module": "plugins.euterpe",
+        "module": "custom.euterpe",
         "title": "Euterpe",
         "version": "0.0.1",
         "publisher": "Animesh Varma",

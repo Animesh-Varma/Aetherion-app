@@ -4,7 +4,8 @@ import android.content.Context
 
 /**
  * Builds display descriptors from authoritative manifests only:
- * - bundled plugins: app-owned assets/plugins_manifest.json (Python constants are ignored)
+ * - included plugins: app-owned assets/plugins_manifest.json (Python constants are ignored;
+ *   empty in v0.0.1, where all plugins install from the Hub)
  * - custom plugins: authoritative Hub manifest when available; otherwise Unofficial with file hash
  */
 class PluginManifestRepository(
@@ -19,7 +20,7 @@ class PluginManifestRepository(
             val raw = context.assets.open(BUNDLED_MANIFEST_ASSET).bufferedReader().use { it.readText() }
             PluginJson.parseManifestFile(raw).plugins
         }.getOrNull().orEmpty().filter { manifest ->
-            validManifest(manifest) && manifest.source == "built-in" && !manifest.hubReviewed && manifest.module.startsWith("plugins.")
+            validManifest(manifest) && manifest.source == "included" && !manifest.hubReviewed && manifest.module.startsWith("plugins.")
         }
     }
 
@@ -63,7 +64,7 @@ class PluginManifestRepository(
             } else {
                 val manifest = bundled.firstOrNull { it.module == item.module } ?: continue
                 if (!usedIds.add(manifest.id)) continue
-                result += manifest.toDescriptor(source = "built-in", hubReviewed = false)
+                result += manifest.toDescriptor(source = "included", hubReviewed = false)
             }
         }
         return result

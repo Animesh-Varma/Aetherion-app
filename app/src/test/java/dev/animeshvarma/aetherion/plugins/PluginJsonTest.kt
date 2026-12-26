@@ -186,7 +186,7 @@ class PluginJsonTest {
                   "version": "1.0.0",
                   "publisher": "Animesh Varma",
                   "description": "Last.fm notes.",
-                  "source": "built-in",
+                  "source": "included",
                   "hub_reviewed": false,
                   "action_label": "Update note",
                   "confirm_run": true,

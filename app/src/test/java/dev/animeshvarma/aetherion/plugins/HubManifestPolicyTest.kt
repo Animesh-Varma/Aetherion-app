@@ -46,7 +46,7 @@ class HubManifestPolicyTest {
         )
         assertFalse(
             PluginManifestRepository.isAuthoritativeHubManifest(
-                manifest(source = "built-in"), "custom.hub_tool", "abc123", reserved
+                manifest(source = "included"), "custom.hub_tool", "abc123", reserved
             )
         )
         assertFalse(

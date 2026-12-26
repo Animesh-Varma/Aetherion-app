@@ -6,9 +6,8 @@ This app bundles a snapshot of `Aetherion-SDK` for the Plugins UI and native act
 - Pinned commit: `a4dbf53`
 - Synced files:
   - `app/src/main/python/aetherion/**` (Python package, excluding `__pycache__`)
-  - `app/src/main/python/plugins/profile_viewer.py`, `plugins/set_note.py`,
-    `plugins/euterpe.py` (from `examples/plugins/`) plus the `plugins/__init__.py`
-    package marker
+  - `app/src/main/python/plugins/__init__.py` package marker only; Hub plugins are
+    installed from the public Hub on explicit request (not bundled in the APK)
   - `app/src/main/python/aetherion_host.py` is app-owned and not part of the SDK snapshot
     digest
 

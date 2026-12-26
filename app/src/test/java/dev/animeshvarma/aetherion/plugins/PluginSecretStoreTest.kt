@@ -17,6 +17,8 @@ class PluginSecretStoreTest {
         override fun remove(key: String) {
             values.remove(key)
         }
+
+        override fun allKeys(): Set<String> = values.keys.toSet()
     }
 
     /** Reversible fake cipher that never stores plaintext in the backing store. */

@@ -19,6 +19,7 @@ class HubSnapshotTest {
         snapshot.plugins.forEach { entry ->
             assertEquals("hub", entry.manifest.source)
             assertTrue(entry.manifest.hubReviewed)
+            assertEquals("custom.${entry.id}", entry.manifest.module)
             assertTrue("README for ${entry.id}", entry.readme.length > 100)
             assertTrue(entry.manifest.version == "0.0.1")
         }
@@ -62,8 +63,8 @@ class HubSnapshotTest {
         )
         assertTrue(HubSnapshotPolicy.isUsableEntry(entry, manifest))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry.copy(hash = "other"), manifest))
-        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(source = "built-in")))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(source = "included")))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(hubReviewed = false)))
-        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(version = "0.0.2")))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(version = "0.0.3")))
     }
 }

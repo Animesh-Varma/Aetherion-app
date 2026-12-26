@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.util
 
+import android.annotation.SuppressLint
 import android.net.NetworkCapabilities
 import android.os.Build
 
@@ -33,6 +34,7 @@ object NetworkProperties {
         if (flags.satellite) append("Satellite;")
     }
 
+    @SuppressLint("WrongConstant")
     fun fromCapabilities(
         capabilities: NetworkCapabilities?,
         apiLevel: Int = Build.VERSION.SDK_INT

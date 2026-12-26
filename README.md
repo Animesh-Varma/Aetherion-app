@@ -12,8 +12,8 @@
 Aetherion is an Android app that signs in to Instagram with native protocol requests (no web
 login), keeps the session and device keys on-device, runs read-only session warm-up traffic,
 supports native Notes, and hosts Python plugins through Chaquopy. It is the first real PoC of
-this approach: native login → warm session → native Notes with real composer pickers → built-in
-plugins. "Native" here means on-device protocol requests designed to mirror the observed official
+this approach: native login → warm session → native Notes with real composer pickers →
+Hub-installed plugins. "Native" here means on-device protocol requests designed to mirror the observed official
 client flow; Python plugins run in the embedded Chaquopy runtime and no guarantee is made about
 detectability or platform enforcement.
 
@@ -23,8 +23,10 @@ Repositories:
 - **Aetherion-SDK** — Python SDK, UI schema, action contract, plugin tooling
   (https://github.com/Animesh-Varma/Aetherion-SDK).
 - **Aetherion-hub** — public authoritative plugin metadata/bundle repository
-  (https://github.com/Animesh-Varma/Aetherion-hub); each app release bundles a metadata snapshot
-  and can sync newer manifests + READMEs without downloading plugin code.
+  (https://github.com/Animesh-Varma/Aetherion-hub, branch `master`) and web storefront
+  (https://animesh-varma.github.io/Aetherion-hub/); each app release bundles a metadata snapshot
+  and can sync newer manifests + READMEs without downloading plugin code. All three v0.0.1
+  plugins are installed from the Hub on explicit request.
 
 ## Included in the v0.0.1 public preview
 
@@ -52,41 +54,47 @@ The v0.0.1 preview includes:
     filter reads before `notes.find_music`, profile/viewer refreshes before profile and Notes
     read actions), unless the plugin opts out with `no_step: true`. Plugin developers do not
     script these steps.
-  - **Hub** tab lists the bundled snapshot of the public Aetherion-hub metadata (manifest +
-    README per plugin, no `.py` files) and provides **Sync** to fetch updated manifests and
-    READMEs into a local cache; plugin code is never downloaded by metadata sync. Tapping a Hub
-    plugin opens its page with the full README and permissions. A `.py` bundle is downloaded
-    only when the user explicitly taps **Install** and completes the **10-second warning/consent**
-    (manifest SHA-256 verified before install); nothing installs silently. Built-in entries show
-    that they already ship with the app.
+  - **Hub** tab lists the metadata snapshot of the public Aetherion-hub repository (manifest +
+    README per plugin, no `.py` files) and provides **Sync** / pull-to-refresh to fetch updated
+    manifests and READMEs into a local cache; plugin code is never downloaded by metadata sync.
+    The header is a clean status line (no snapshot tag). Hub cards show only the short
+    description; tap a plugin to open its page with the full README rendered as Markdown
+    (headings, bullets, inline code, code blocks, links). A `.py` bundle is downloaded only when
+    the user explicitly taps **Install** and completes the **10-second warning/consent**; the
+    host verifies the manifest SHA-256 and declared static scopes before installing. Nothing
+    installs silently. All three v0.0.1 plugins (Profile Viewer, Set Note, Euterpe) start **not
+    installed / available in Hub** — the app ships no bundled plugin `.py` code.
   - **Settings** opens each plugin's hosted UI; system Back and the top-bar Back behave the
     same, including nested Profile Viewer and picker dialogs.
   - **Add plugin** imports a local `.py` plugin file into app-private storage after a warning
     and a consent sheet; custom plugins are not sandboxed. Compiled `.pyc` bundles require an
     authoritative Hub manifest and are not accepted by local Add plugin.
 - **Plugin metadata authority and labels**:
-  - **Built-in** plugins are described only by the app-owned manifest
-    (`app/src/main/assets/plugins_manifest.json`), including title, version, publisher,
-    description, action labels and scopes.
-  - **Hub-reviewed** metadata comes from the authoritative manifests in the public Aetherion Hub
-    (bundled snapshot or synced cache), requiring `source: "hub"`, `hub_reviewed: true`,
-    matching module, bundle SHA-256 and an ID that does not collide with built-ins. Signature or
-    allowlist verification is **not implemented yet**; a matching SHA-256 is an integrity
-    binding, not a security guarantee. Hub entries display **Hub reviewed**; built-ins display
-    **Built-in**; plugins cannot claim a label by editing Python constants.
+  - **Reviewed** plugins are described only by the authoritative manifests from the public
+    Aetherion Hub (metadata snapshot or synced cache), requiring `source: "hub"`,
+    `hub_reviewed: true`, a matching `custom.<id>` module, bundle SHA-256 and an ID that does not
+    collide with Included app plugins or other installed plugins. Signature or allowlist
+    verification is **not implemented yet**; a matching SHA-256 is an integrity binding, not a
+    security audit. Hub entries display **Reviewed**; plugins cannot claim a label by editing
+    Python constants.
+  - **Included** is reserved for a future app-owned plugin described by the app-owned manifest
+    (`app/src/main/assets/plugins_manifest.json`); none ship in v0.0.1. If an app-owned plugin
+    is added later it uses the **Included** label.
   - **Unofficial/custom** plugins show `Unofficial — at your own risk`, no publisher/version
     from Python constants, and the imported file's SHA-256 hash.
   - Labels are quiet inline text with accessibility descriptions, not colour-only ticks or
-    bright verification badges. `Hub reviewed` means "listed in the authoritative Aetherion
-    Hub manifest", not a security guarantee.
+    bright verification badges. `Reviewed` is a curation/listing label, **not a security audit
+    or security guarantee**.
   - Python `PLUGIN_TITLE` / `PLUGIN_VERSION` / `PLUGIN_AUTHOR` / `PLUGIN_ID` values are never
-    trusted by the app for display, authorship, versioning or verification.
+    trusted by the app for display, authorship, versioning or verification. The authoritative
+    manifest `publisher` is both the display name and the unique publisher ID; existing
+    publisher `Animesh Varma` stays, and future/new publishers must use a unique publisher ID.
 - **Install/enable consent and scopes**:
   - Before enabling or installing a plugin, a consent sheet lists title, version (or
     Unverified), publisher (or Unverified), source, bundle SHA-256, and declared scopes
     (host actions, network domains, storage, secrets), with the in-process Python/no-sandbox
     warning and an unofficial-at-your-own-risk warning for non-Hub plugins.
-  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for this plugin's Hub
+  - Only **Reviewed** plugins offer the persisted **"Don't show this again for this plugin's
     updates while its scopes and background sync interval stay unchanged"** checkbox. It is
     stored **per plugin ID**: repeat update consent is skipped only for that plugin's updates when
     scopes and `background_sync_seconds` are unchanged; brand-new Hub installs, any scope change,
@@ -119,13 +127,15 @@ The v0.0.1 preview includes:
     snapshot, not live self-reported scopes. Dynamic/non-literal `PLUGIN_PERMISSIONS` is
     rejected.
   - Disabling a plugin revokes its consent/grant and removes its stored secrets; deleting it
-    also clears its saved settings (built-ins can be hidden/restored as above). Declared plugin
+    also clears its saved settings (see below for Included app plugins). Declared plugin
     secrets use encrypted storage backed by Android Keystore (AES-GCM), excluded from backup,
     and are pruned when a manifest stops declaring them; declared secret fields are masked.
     Obvious credential field names that are not declared as secrets are masked and never
     persisted in plain preferences.
-  - Deleting a built-in plugin hides it until **Restore hidden built-ins** is used or app data
-    is cleared; reinstalling over existing data does not restore it.
+  - Deleting a Hub-installed plugin removes its `.py` from app-private storage and clears its
+    consent/settings so it can be freshly installed from the Hub again. Deleting a future
+    Included app plugin hides it until **Restore hidden included plugins** is used or app data
+    is cleared; there are none in v0.0.1.
 - **Euterpe** (`euterpe` v0.0.1): the Last.fm Notes plugin named for the Greek Muse of music
   and lyric poetry. It first reads the device's currently playing media session through the host
   (`media.read`) — event-driven via notification-listener media sessions, so the note updates
@@ -158,6 +168,7 @@ The v0.0.1 preview includes:
   the app also requests POST_NOTIFICATIONS once for the service notification.
   `aetherion.plugin_tools check` is the SDK plugin self-check (metadata, literal permissions,
   `build_ui()`, `run()`); Euterpe's SDK tests cover every idle mode including GIF + theme + text.
+  Euterpe is installed from the Hub on request like the other two v0.0.1 plugins.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
@@ -176,7 +187,7 @@ The v0.0.1 preview includes:
   "16 KB compatible / RELRO alignment" launch warning seen with 1.5.7-10 on Pixel 9.
 - **Tests:** see current suite count in the build output; run `./gradlew testDebugUnitTest`.
 - **App versions:** `versionName 0.0.1` (codename **Hedgehog**), `versionCode 3` (monotonic
-  above earlier `v0.0.2-poc` test builds).
+  above earlier test builds).
 
 ## Verified live vs limitations
 
@@ -184,9 +195,10 @@ Live verification is intentionally narrow: physical Android test devices, test a
 temporary package clones. Verified areas include native login/session hydration, Notes variants
 and cleanup (text/custom colour, music, visibility/Close Friends, GIF, location), profile
 viewing, music suggestions/search, location search, GIF search, style selection, composer
-activity logging, note create + verified delete, plugin discovery/settings, built-in metadata
-labels, enable consent/re-prompt, custom file import/delete, masked secret fields, on-device
-encrypted secret storage/removal, Hub snapshot browsing, Euterpe local now-playing updates from
+activity logging, note create + verified delete, Hub metadata browsing and plugin detail pages,
+Reviewed label, enable consent/re-prompt, per-plugin update opt-out, background auto-update
+opt-in, custom file import/delete, masked secret fields, on-device encrypted secret storage and
+removal, Euterpe local now-playing updates from
 notification-listener media sessions (including backgrounded, app-restart, and the two-minute
 idle check). Music matching and Last.fm RSS parsing are covered by unit tests/host checks; a
 live Last.fm username lookup was checked against `lfm.xiffy.nl` and the feed was confirmed to
@@ -201,11 +213,12 @@ Known limitations:
 - In-process Python plugins are **not sandboxed** and run with the app process's access;
   custom/unofficial plugins are used entirely at your own risk. Only add plugin files you
   trust.
-- The Aetherion Hub metadata is listed from the bundled snapshot or synced cache. Hub bundle
-  install is explicit per plugin (README page → Install → 10-second warning/consent → SHA-256
-  verified `.py` download); metadata sync never downloads `.py` code. Signature/allowlist
-  verification is not implemented, and **Hub reviewed is a curation label, not a security
-  audit**. Built-in plugins keep the **Built-in** label.
+- The Aetherion Hub metadata is listed from the metadata snapshot or synced cache. Hub bundle
+  install is explicit per plugin (plugin page → README → Install → 10-second warning/consent →
+  SHA-256 and static-scope verified `.py` download); metadata sync never downloads `.py` code.
+  Signature/allowlist verification is not implemented, and **Reviewed is a curation label, not
+  a security audit**. No plugins are bundled in the app; all three v0.0.1 plugins are available
+  from the Hub. There is no cloud backend or MQTT integration in v0.0.1.
 - Euterpe's optional `lastfm_fallback` (off by default) depends on the community public Last.fm
   recent-tracks feed (`lfm.xiffy.nl`), which may change or go offline, lists scrobbled tracks
   rather than live now-playing, and Last.fm's official API now requires Pro for new keys/read
@@ -230,10 +243,10 @@ Aetherion-app
 ├─ Kotlin / Compose UI (Login, Profile, Logs, Plugins)
 ├─ Native transport: Cronet first-party path + OkHttp/Retrofit, signature/header stack
 ├─ Protocol packages: network/, notes/, profile/, plugins/
-├─ Plugin manager: module discovery, bundled Hub snapshot + metadata cache/sync,
-│  authoritative manifests (app-owned / Hub), consent + scope enforcement, custom plugins,
+├─ Plugin manager: module discovery, Hub metadata snapshot + cache/sync, explicit reviewed
+│  bundle install, authoritative manifests, consent/scope enforcement, custom plugins,
 │  enable/disable/delete, Keystore secrets, NativeStepRunner, media now-playing, FGS auto-sync
-└─ Embedded Python 3.14 runtime (Chaquopy) + vendored Aetherion-SDK snapshot
+└─ Embedded Python 3.14 runtime (Chaquopy) + vendored Aetherion-SDK package (no bundled plugins)
 
 Aetherion-SDK
 ├─ UI schema fields/pickers, action envelope contract
@@ -287,22 +300,22 @@ the signed release APK and its SHA-256 checksum when publishing.
 3. Profile/Logs/Plugins tabs appear. Open **Plugins → Installed**.
 4. Open **Profile Viewer → Settings**, enter a username, tap **Open profile**. System Back
    returns to Settings and then to Installed; the list/draft is preserved.
-5. Open **Set Note → Settings**; write text, pick music/search, location, GIF, style, audience
+5. Open the **Hub** tab (or pull down / press **Sync** to refresh manifests and READMEs only).
+   Tap a plugin card to open its page and read the Markdown README, then tap **Install** and
+   wait through the 10-second warning/consent; the verified `.py` bundle is downloaded and
+   installed. Repeat for Profile Viewer, Set Note and Euterpe as needed.
+6. Open **Set Note → Settings**; write text, pick music/search, location, GIF, style, audience
    and comments, then **Share note**. The confirmation uses the real action label; Activity
    shows real read-only composer preloads before the note result.
-6. Toggle a plugin with the switch or by tapping the Enabled/Disabled status. Every plugin
-   starts disabled; first enable shows the consent sheet listing publisher, bundle SHA-256,
-   scopes and the separate background auto-update opt-in checkbox (experimental; unchecked by
-   default). Only Hub-reviewed plugins offer the persisted per-plugin update opt-out, which only
-   skips repeat consent for that plugin's updates while scopes and background sync interval are
-   unchanged. Delete removes a plugin after confirmation and clears consent/secrets; use
-   **Restore hidden built-ins** to restore deleted built-ins without clearing app data. Open
-   the **Hub** tab to browse the bundled Hub metadata/READMEs and press **Sync** to refresh
-   metadata only. Tap a Hub plugin to open its README page; for a separate Hub plugin, tap
-   **Install** and wait through the 10-second warning/consent before the `.py` bundle is
-   downloaded and hash-verified (built-in entries say they already ship with the app). Add
-   plugin shows the trust warning, lets you pick a local `.py`, then shows the unofficial-plugin
-   consent sheet before install; the file is only imported after confirm.
+7. Toggle a plugin with the switch or by tapping the Enabled/Disabled status. Newly installed
+   plugins start disabled/limited until consent; the consent sheet lists publisher, bundle
+   SHA-256, scopes and the separate background auto-update opt-in checkbox (experimental;
+   unchecked by default). Only **Reviewed** plugins offer the persisted per-plugin update
+   opt-out, which skips repeat consent for that plugin's updates only while scopes and
+   background sync interval are unchanged. Delete/uninstall removes a plugin after confirmation
+   and clears consent/secrets/settings; it can be installed again from the Hub. Add plugin shows
+   the trust warning, lets you pick a local `.py`, then shows the unofficial-plugin consent
+   sheet before install; the file is only imported after confirm.
 
 ## Security and privacy
 
@@ -317,6 +330,10 @@ the signed release APK and its SHA-256 checksum when publishing.
   authoritative scopes (allowlists `ws.audioscrobbler.com`/`lfm.xiffy.nl` in this build), with
   response-size limits, no redirects, no credentials in URL, and no logging of URLs/query
   keys/bodies.
+- Login credentials are fail-closed: the app never sends a plaintext password. If the password
+  encryption key is unavailable or `#PWD_INSTAGRAM:4` encryption fails, login aborts with a
+  clear error; if AndroidKeyStore attestation key generation fails, login aborts instead of
+  synthesizing a software EC key.
 - Plugins run in-process and are not sandboxed; review custom plugin files before importing.
 
 ## License and third-party components

@@ -712,11 +712,11 @@ class PluginsViewModel @Inject constructor(
             return
         }
         if (!manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)) {
-            fail("This Hub entry is a built-in app plugin and cannot be installed separately.")
+            fail("This Hub entry is an Included app plugin and is not installed separately.")
             return
         }
         if (manifestRepository.bundledManifest().any { it.id == manifest.id }) {
-            fail("A built-in plugin with this ID is already included in Aetherion.")
+            fail("An Included app plugin with this ID is already part of Aetherion.")
             return
         }
         val installed = _state.value.plugins.firstOrNull { it.id == manifest.id }
@@ -737,7 +737,9 @@ class PluginsViewModel @Inject constructor(
             return
         }
         val descriptor = manifestRepository.hubDescriptor(manifest)
-        if (consentRequired(descriptor)) {
+        // Brand-new installs always require the 10-second warning/consent, even if stale consent
+        // data exists from an earlier build; only already-installed Hub updates may use opt-out.
+        if (installed == null || consentRequired(descriptor)) {
             synchronized(lock) {
                 _state.value = _state.value.copy(
                     hubActionMessage = null,
@@ -895,7 +897,7 @@ class PluginsViewModel @Inject constructor(
             }
             synchronized(lock) {
                 _state.value = _state.value.copy(
-                    pluginMessage = "Built-in plugins restored.",
+                    pluginMessage = "Included plugins restored.",
                     pluginMessageIsError = false
                 )
             }

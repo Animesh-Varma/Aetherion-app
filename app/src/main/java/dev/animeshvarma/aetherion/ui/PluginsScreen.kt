@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -121,7 +122,8 @@ fun PluginsScreen(
             entry = selectedHub,
             state = state,
             onBack = viewModel::closeHubPlugin,
-            onInstall = { viewModel.requestHubInstall(selectedHub.id) }
+            onInstall = { viewModel.requestHubInstall(selectedHub.id) },
+            onRefresh = viewModel::syncHub
         )
         return
     }
@@ -166,7 +168,7 @@ fun PluginsScreen(
                         if (plugin.module.startsWith("custom.")) {
                             "The imported plugin file will be deleted."
                         } else {
-                            "Built-in plugins stay hidden until you use Restore hidden built-ins or clear app data. Reinstalling alone will not restore them."
+                            "Included app plugins stay hidden until you use Restore hidden included plugins or clear app data. Reinstalling alone will not restore them."
                         }
                 )
             },
@@ -315,7 +317,7 @@ private fun PluginInstalledTab(
                                 .fillMaxWidth()
                                 .semantics { contentDescription = "plugins-restore-builtins" }
                         ) {
-                            Text("Restore hidden built-ins (${state.hiddenBuiltInCount})")
+                            Text("Restore hidden included plugins (${state.hiddenBuiltInCount})")
                         }
                     }
                 }
@@ -380,7 +382,7 @@ private fun PluginInstalledTab(
                 }
                 item(key = "installed_footer") {
                     Text(
-                        text = "Bundled plugins are built into Aetherion. " +
+                        text = "Hub plugins are installed from the Hub on request. " +
                             "Custom plugins run in the app's Python runtime; only add files you trust.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -457,7 +459,7 @@ private fun PluginInstalledCard(
                             PluginSourceBadge(plugin)
                         }
                     }
-                    if (plugin.isBuiltIn) {
+                    if (plugin.isIncluded) {
                         Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             PluginSourceBadge(plugin)
@@ -470,13 +472,19 @@ private fun PluginInstalledCard(
                                 )
                             }
                         }
-                    } else if (plugin.hubReviewed && plugin.publisher.isNotBlank()) {
+                    } else if (plugin.hubReviewed) {
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "by ${plugin.publisher}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PluginSourceBadge(plugin)
+                            if (plugin.publisher.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "by ${plugin.publisher}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                     if (plugin.isUnofficial) {
                         Spacer(Modifier.height(2.dp))
@@ -566,14 +574,14 @@ private fun PluginInstalledCard(
 @Composable
 private fun PluginSourceBadge(plugin: PluginDescriptor) {
     val label = when {
-        plugin.hubReviewed -> "Hub reviewed"
-        plugin.isBuiltIn -> "Built-in"
+        plugin.hubReviewed -> "Reviewed"
+        plugin.isIncluded -> "Included"
         else -> "Unofficial — at your own risk"
     }
     val description = when {
         plugin.hubReviewed ->
-            "Hub reviewed plugin from the authoritative Aetherion Hub manifest; not a security guarantee"
-        plugin.isBuiltIn -> "Built-in plugin from Aetherion's app-owned manifest"
+            "Reviewed plugin from the authoritative Aetherion Hub manifest; curation only, not a security audit"
+        plugin.isIncluded -> "Included app-owned plugin from Aetherion's own manifest"
         else -> "Unofficial plugin — at your own risk"
     }
     Surface(
@@ -680,7 +688,7 @@ private fun PluginConsentDialog(
                     when {
                         plugin.isUnofficial -> "Local file"
                         plugin.hubReviewed -> "Aetherion Hub"
-                        else -> "Built-in"
+                        else -> "Included"
                     }
                 )
                 ConsentLine("Bundle SHA-256", plugin.hash.ifBlank { "Not available" })
@@ -747,7 +755,7 @@ private fun PluginConsentDialog(
                     )
                 } else if (plugin.hubReviewed) {
                     Text(
-                        text = "Hub reviewed means listed/curated in the authoritative Aetherion Hub; " +
+                        text = "Reviewed means listed/curated in the authoritative Aetherion Hub; " +
                             "it is not a security audit or security guarantee.",
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -900,124 +908,140 @@ private fun PermissionBullet(text: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PluginHubTab(
     state: PluginsUiState,
     onSync: () -> Unit,
     onOpenHub: (String) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .semantics { contentDescription = "plugin-hub-list" },
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    PullToRefreshBox(
+        isRefreshing = state.hubSyncing,
+        onRefresh = onSync,
+        modifier = Modifier.fillMaxSize()
     ) {
-        item(key = "hub_header") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Plugin Hub",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            val sourceLabel = when {
-                                state.hubFromCache -> "Cached metadata"
-                                else -> "Bundled snapshot"
-                            }
-                            val updated = state.hubUpdated.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-                            Text(
-                                text = "$sourceLabel$updated · manifest + README only",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onSync,
-                            enabled = !state.hubSyncing,
-                            modifier = Modifier.semantics {
-                                contentDescription = "plugin-hub-sync"
-                            }
-                        ) {
-                            if (state.hubSyncing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Syncing…")
-                            } else {
-                                Text("Sync")
-                            }
-                        }
-                    }
-                    Text(
-                        text = "Hub plugins come from the public Aetherion-hub metadata feed. " +
-                            "Syncing downloads manifests and READMEs only, never plugin code.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    state.hubMessage?.let { message ->
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    state.hubError?.let { error ->
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-        }
-        if (state.hubLoading) {
-            item(key = "hub_loading") {
-                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-            }
-        } else if (state.hubPlugins.isEmpty()) {
-            item(key = "hub_empty") {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = "plugin-hub-list" },
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "hub_header") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
-                    Text(
-                        text = "No Hub metadata cached yet. Tap Sync when online.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Plugin Hub",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                val status = when {
+                                    state.hubSyncing -> "Syncing metadata…"
+                                    state.hubUpdated.isNotBlank() -> "Ready · metadata ${state.hubUpdated}"
+                                    else -> "Ready · pull down to refresh"
+                                }
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onSync,
+                                enabled = !state.hubSyncing,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "plugin-hub-sync"
+                                }
+                            ) {
+                                if (state.hubSyncing) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Syncing…")
+                                } else {
+                                    Text("Sync")
+                                }
+                            }
+                        }
+                        Text(
+                            text = "Curated plugins from the Aetherion Hub. Syncing refreshes " +
+                                "manifests and READMEs only; plugin code downloads only after you " +
+                                "open a plugin, tap Install and complete the 10-second warning.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        state.hubMessage?.let { message ->
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        state.hubError?.let { error ->
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
             }
-        } else {
-            items(items = state.hubPlugins, key = { it.id }) { entry ->
-                HubPluginCard(entry, onClick = { onOpenHub(entry.id) })
+            if (state.hubLoading) {
+                item(key = "hub_loading") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else if (state.hubPlugins.isEmpty()) {
+                item(key = "hub_empty") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Text(
+                            text = "No Hub metadata cached yet. Tap Sync or pull down when online.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            } else {
+                items(items = state.hubPlugins, key = { it.id }) { entry ->
+                    HubPluginCard(
+                        entry = entry,
+                        installed = state.plugins.firstOrNull { it.id == entry.id },
+                        onClick = { onOpenHub(entry.id) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HubPluginCard(entry: HubPluginEntry, onClick: () -> Unit) {
+private fun HubPluginCard(
+    entry: HubPluginEntry,
+    installed: PluginDescriptor?,
+    onClick: () -> Unit
+) {
     val manifest = entry.manifest
     Card(
         modifier = Modifier
@@ -1056,7 +1080,7 @@ private fun HubPluginCard(entry: HubPluginEntry, onClick: () -> Unit) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Text(
-                        text = "Hub reviewed",
+                        text = "Reviewed",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1077,25 +1101,24 @@ private fun HubPluginCard(entry: HubPluginEntry, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            if (entry.readme.isNotBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surface
-                ) {
-                    Text(
-                        text = entry.readme.trim(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val status = when {
+                    installed == null -> "Not installed"
+                    installed.version == manifest.version && installed.hash.equals(manifest.hash, ignoreCase = true) -> "Installed"
+                    else -> "Update available"
                 }
+                Text(
+                    text = "$status · README in plugin page",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "View →",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
-            Text(
-                text = "Open plugin page →",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
         }
     }
 }
@@ -1106,12 +1129,13 @@ private fun HubPluginDetailScreen(
     entry: HubPluginEntry,
     state: PluginsUiState,
     onBack: () -> Unit,
-    onInstall: () -> Unit
+    onInstall: () -> Unit,
+    onRefresh: () -> Unit
 ) {
     val manifest = entry.manifest
     val installed = state.plugins.firstOrNull { it.id == manifest.id }
     val bundledBuiltIn = manifest.module.startsWith("plugins.") ||
-        (installed != null && installed.isBuiltIn)
+        (installed != null && installed.isIncluded)
     BackHandler { if (!state.hubInstalling) onBack() }
     Scaffold(
         topBar = {
@@ -1139,7 +1163,7 @@ private fun HubPluginDetailScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "v${manifest.version} · Hub reviewed",
+                            text = "v${manifest.version} · Reviewed",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1149,12 +1173,19 @@ private fun HubPluginDetailScreen(
             )
         }
     ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = state.hubSyncing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+        ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = padding.calculateTopPadding() + 8.dp,
+                top = 8.dp,
                 bottom = 28.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1184,7 +1215,7 @@ private fun HubPluginDetailScreen(
                             )
                         }
                         Text(
-                            text = "Hub reviewed means listed/curated in the authoritative Aetherion " +
+                            text = "Reviewed means listed/curated in the authoritative Aetherion " +
                                 "Hub; it is not a security audit. Plugins run in-process with app " +
                                 "permissions and are not sandboxed.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1209,11 +1240,15 @@ private fun HubPluginDetailScreen(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            text = entry.readme.trim().ifBlank { "No README is included for this plugin." },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (entry.readme.isBlank()) {
+                            Text(
+                                text = "No README is included for this plugin.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            MarkdownContent(markdown = entry.readme)
+                        }
                     }
                 }
             }
@@ -1258,8 +1293,8 @@ private fun HubPluginDetailScreen(
                     when {
                         bundledBuiltIn -> {
                             Text(
-                                text = "Bundled as a built-in plugin in this app. Install from the Hub " +
-                                    "is not needed for this entry; it ships with Aetherion.",
+                                text = "Included as an app plugin in this build. No Hub install is " +
+                                    "needed for this entry.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1285,12 +1320,13 @@ private fun HubPluginDetailScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Text("Installing…")
                                 } else {
-                                    Text(if (installed != null) "Update from Hub (10s warning)" else "Install from Hub (10s warning)")
+                                    Text(if (installed != null) "Update" else "Install")
                                 }
                             }
                             Text(
                                 text = "Install downloads the .py bundle only after the 10-second " +
-                                    "warning/consent; its SHA-256 is verified against this manifest.",
+                                    "warning/consent; its SHA-256 and declared scopes are verified " +
+                                    "against this manifest.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1312,6 +1348,7 @@ private fun HubPluginDetailScreen(
                     }
                 }
             }
+        }
         }
     }
 }

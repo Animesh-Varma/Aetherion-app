@@ -24,13 +24,16 @@ class KeystoreManager(
     val deviceFingerprint: DeviceFingerprint = DeviceFingerprint(context)
 ) {
 
+    class UnavailableException(message: String) : IllegalStateException(message)
+
     private val keystore: KeyStore? = try {
         KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     } catch (_: Exception) {
         null
     }
 
-    private var fallbackKeyPair: KeyPair? = null
+    @Volatile
+    private var initError: String? = null
 
     companion object {
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -66,76 +69,74 @@ class KeystoreManager(
 
     init {
         val previousHash = deviceFingerprint.keyHash
-        ensureKeyExists()
-        val currentHash = getKeyHash()
-        dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor.logInfo(
-            "ATTEST",
-            "keystore ready prev_key_hash_match = ${previousHash.isBlank() || previousHash == currentHash}"
-        )
+        try {
+            val ks = keystore ?: throw UnavailableException("AndroidKeyStore is unavailable.")
+            if (!ks.containsAlias(KEY_ALIAS)) generateHardwareKeyPair()
+            val currentHash = getKeyHash()
+            dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor.logInfo(
+                "ATTEST",
+                "keystore ready prev_key_hash_match = ${previousHash.isBlank() || previousHash == currentHash}"
+            )
+        } catch (error: Exception) {
+            initError = error.message ?: "AndroidKeyStore is unavailable."
+            dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor.logInfo(
+                "ATTEST",
+                "keystore unavailable — login will fail closed"
+            )
+        }
     }
 
-    private fun ensureKeyExists() {
-        try {
-            if (keystore != null && !keystore.containsAlias(KEY_ALIAS)) {
-                generateHardwareKeyPair()
-            }
+    fun isAvailable(): Boolean {
+        if (initError != null) return false
+        return try {
+            keystore?.containsAlias(KEY_ALIAS) == true
         } catch (_: Exception) {
-            try {
-                if (keystore != null && !keystore.containsAlias(KEY_ALIAS)) {
-                    generateHardwareKeyPair()
-                }
-            } catch (_: Exception) {
-                if (fallbackKeyPair == null) generateSoftwareFallbackKeyPair()
-            }
+            false
         }
+    }
+
+    private fun ensureKeyReady(): KeyStore {
+        val error = initError
+        if (error != null) throw UnavailableException(error)
+        val ks = keystore ?: throw UnavailableException("AndroidKeyStore is unavailable.")
+        if (!ks.containsAlias(KEY_ALIAS)) {
+            throw UnavailableException("AndroidKeyStore attestation key is missing.")
+        }
+        return ks
     }
 
     private fun generateHardwareKeyPair() {
-        val keyPairGenerator = KeyPairGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE
-        )
-
-        val builder = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
-        )
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256)
-            .setUserAuthenticationRequired(false)
-
-        keyPairGenerator.initialize(builder.build())
-        keyPairGenerator.generateKeyPair()
-    }
-
-    private fun generateSoftwareFallbackKeyPair() {
-        val kpg = KeyPairGenerator.getInstance("EC")
-        kpg.initialize(ECGenParameterSpec("secp256r1"))
-        fallbackKeyPair = kpg.generateKeyPair()
+        try {
+            val keyPairGenerator = KeyPairGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE
+            )
+            val builder = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+            )
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+            keyPairGenerator.initialize(builder.build())
+            keyPairGenerator.generateKeyPair()
+        } catch (error: Exception) {
+            // No software EC fallback: if hardware-backed AndroidKeyStore key generation fails,
+            // login must fail closed instead of synthesizing weak auth material.
+            throw UnavailableException("AndroidKeyStore attestation key generation failed.")
+        }
     }
 
     fun getPublicKeyUncompressed(): ByteArray {
-        val publicKey: ECPublicKey = try {
-            (keystore?.getCertificate(KEY_ALIAS)?.publicKey as? ECPublicKey)
-                ?: (fallbackKeyPair?.public as? ECPublicKey)
-                ?: run {
-                    generateSoftwareFallbackKeyPair()
-                    fallbackKeyPair!!.public as ECPublicKey
-                }
-        } catch (_: Exception) {
-            if (fallbackKeyPair == null) generateSoftwareFallbackKeyPair()
-            fallbackKeyPair!!.public as ECPublicKey
-        }
-
+        val ks = ensureKeyReady()
+        val publicKey = ks.getCertificate(KEY_ALIAS)?.publicKey as? ECPublicKey
+            ?: throw UnavailableException("AndroidKeyStore attestation public key is unavailable.")
         val params = publicKey.params
         val curve = params.curve
         val fieldSize = (curve.field.fieldSize + 7) / 8
-
         val x = publicKey.w.affineX.toByteArrayUnsigned()
         val y = publicKey.w.affineY.toByteArrayUnsigned()
-
         val xPadded = padLeft(x, fieldSize)
         val yPadded = padLeft(y, fieldSize)
-
         return ByteArray(1 + 2 * fieldSize).apply {
             this[0] = 0x04
             System.arraycopy(xPadded, 0, this, 1, fieldSize)
@@ -152,18 +153,9 @@ class KeystoreManager(
     }
 
     fun signData(data: ByteArray): ByteArray {
-        val privateKey: PrivateKey = try {
-            (keystore?.getKey(KEY_ALIAS, null) as? PrivateKey)
-                ?: fallbackKeyPair?.private
-                ?: run {
-                    generateSoftwareFallbackKeyPair()
-                    fallbackKeyPair!!.private
-                }
-        } catch (_: Exception) {
-            if (fallbackKeyPair == null) generateSoftwareFallbackKeyPair()
-            fallbackKeyPair!!.private
-        }
-
+        val ks = ensureKeyReady()
+        val privateKey = ks.getKey(KEY_ALIAS, null) as? PrivateKey
+            ?: throw UnavailableException("AndroidKeyStore attestation private key is unavailable.")
         val signature = Signature.getInstance("SHA256withECDSA")
         signature.initSign(privateKey)
         signature.update(data)
@@ -171,6 +163,7 @@ class KeystoreManager(
     }
 
     fun getAttestationCertificates(): Array<java.security.cert.Certificate> {
+        if (!isAvailable()) return emptyArray()
         return try {
             keystore?.getCertificateChain(KEY_ALIAS) ?: emptyArray()
         } catch (_: Exception) {

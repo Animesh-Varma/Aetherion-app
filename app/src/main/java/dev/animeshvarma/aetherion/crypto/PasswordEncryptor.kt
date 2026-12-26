@@ -23,6 +23,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 object PasswordEncryptor {
 
+    /** Raised when encrypted credentials cannot be produced; callers must abort login. */
+    class UnavailableException(message: String) : IllegalStateException(message)
+
     private const val SESSION_KEY_SIZE = 32
     private const val IV_SIZE = 12
     private const val TAG_BITS = 128
@@ -84,10 +87,6 @@ object PasswordEncryptor {
         return "#PWD_INSTAGRAM:4:$timestamp:" + Base64.encodeToString(payload, Base64.NO_WRAP)
     }
 
-    /** Fallback when the RSA key could not be fetched. Version 0 = plaintext. */
-    fun plaintextPassword(password: String, timestamp: String): String =
-        "#PWD_INSTAGRAM:0:$timestamp:$password"
-
     fun buildRsaPublicKey(b64: String): PublicKey? = try {
         val decoded = Base64.decode(b64.trim(), Base64.DEFAULT)
         val asText = runCatching { String(decoded, Charsets.US_ASCII) }.getOrNull()
@@ -137,5 +136,36 @@ object PasswordEncryptor {
         require(r.tag() == 0x30) { "expected SEQUENCE" }
         r.length()
         return r.integer() to r.integer()
+    }
+}
+
+/**
+ * Fail-closed credential policy: login never sends a plaintext password. If the encryption key
+ * is missing or v4 encryption fails, abort with a clear error.
+ */
+object PasswordPayloadPolicy {
+    private const val V4_PREFIX = "#PWD_INSTAGRAM:4:"
+
+    fun encryptOrThrow(isAvailable: Boolean, encrypt: () -> String): String {
+        if (!isAvailable) {
+            throw PasswordEncryptor.UnavailableException(
+                "Password encryption key is unavailable, so login was stopped. No credentials were sent."
+            )
+        }
+        val encrypted = try {
+            encrypt()
+        } catch (error: PasswordEncryptor.UnavailableException) {
+            throw error
+        } catch (_: Throwable) {
+            throw PasswordEncryptor.UnavailableException(
+                "Password encryption failed, so login was stopped. No credentials were sent."
+            )
+        }
+        if (!encrypted.startsWith(V4_PREFIX)) {
+            throw PasswordEncryptor.UnavailableException(
+                "Password encryption produced an unsupported credential format, so login was stopped."
+            )
+        }
+        return encrypted
     }
 }

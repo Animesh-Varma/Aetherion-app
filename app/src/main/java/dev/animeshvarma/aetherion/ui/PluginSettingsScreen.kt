@@ -1486,15 +1486,15 @@ private fun PluginLogRow(
 @Composable
 private fun PluginHeaderBadge(plugin: PluginDescriptor) {
     val label = when {
-        plugin.hubReviewed -> "Hub reviewed"
-        plugin.isBuiltIn -> "Built-in"
+        plugin.hubReviewed -> "Reviewed"
+        plugin.isIncluded -> "Included"
         else -> "Unofficial — at your own risk"
     }
     val description = when {
         plugin.hubReviewed ->
-            "plugin-header-source:${plugin.id}: Hub reviewed — listed in the authoritative Aetherion Hub manifest; not a security guarantee"
-        plugin.isBuiltIn ->
-            "plugin-header-source:${plugin.id}: Built-in — from Aetherion's app-owned manifest"
+            "plugin-header-source:${plugin.id}: Reviewed — listed in the authoritative Aetherion Hub manifest; curation only, not a security audit"
+        plugin.isIncluded ->
+            "plugin-header-source:${plugin.id}: Included — from Aetherion's app-owned manifest"
         else ->
             "plugin-header-source:${plugin.id}: Unofficial — at your own risk; no authoritative Hub manifest"
     }

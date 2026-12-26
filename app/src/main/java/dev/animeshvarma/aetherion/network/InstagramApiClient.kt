@@ -2,6 +2,7 @@ package dev.animeshvarma.aetherion.network
 
 import dev.animeshvarma.aetherion.crypto.KeystoreManager
 import dev.animeshvarma.aetherion.crypto.PasswordEncryptor
+import dev.animeshvarma.aetherion.crypto.PasswordPayloadPolicy
 import dev.animeshvarma.aetherion.crypto.UsdidSigner
 import dev.animeshvarma.aetherion.network.interceptors.CanonicalHeaderInterceptor
 import dev.animeshvarma.aetherion.network.interceptors.CronetRoutingInterceptor
@@ -797,20 +798,16 @@ class InstagramApiClient(
         return ""
     }
 
+    fun isKeystoreAvailable(): Boolean = keystoreManager.isAvailable()
+
     private fun buildEncryptedPassword(password: String, timestamp: String): String {
-        if (PasswordEncryptor.isAvailable()) {
-            runCatching { PasswordEncryptor.encryptPassword(password, timestamp) }
-                .onSuccess {
-                    LoggingInterceptor.logNetwork("PWD", "#PWD_INSTAGRAM:4 built")
-                    return it
-                }
-                .onFailure {
-                    LoggingInterceptor.logNetwork("PWD", "v4 encryption failed")
-                }
-        } else {
-            LoggingInterceptor.logNetwork("PWD", "key unavailable")
+        return try {
+            PasswordPayloadPolicy.encryptOrThrow(PasswordEncryptor.isAvailable()) {
+                PasswordEncryptor.encryptPassword(password, timestamp)
+            }.also { LoggingInterceptor.logNetwork("PWD", "#PWD_INSTAGRAM:4 built") }
+        } catch (error: PasswordEncryptor.UnavailableException) {
+            LoggingInterceptor.logNetwork("PWD", "password encryption unavailable; login aborted")
+            throw error
         }
-        LoggingInterceptor.logNetwork("PWD", "falling back to #PWD_INSTAGRAM:0")
-        return PasswordEncryptor.plaintextPassword(password, timestamp)
     }
 }

@@ -17,6 +17,7 @@ interface PluginKeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
     fun remove(key: String)
+    fun allKeys(): Set<String> = emptySet()
 }
 
 class SharedPreferencesPluginStore(
@@ -290,6 +291,20 @@ class PluginPersistenceStore(
         } else {
             store.remove(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId))
         }
+    }
+
+    /** True when any installed, enabled plugin has an explicit background auto opt-in + consent. */
+    fun hasEnabledBackgroundAutoOptIn(): Boolean {
+        for (key in store.allKeys()) {
+            if (!key.startsWith("plugins.") || !key.endsWith(".background_auto")) continue
+            val pluginId = key.removePrefix("plugins.").removeSuffix(".background_auto")
+            if (pluginId.isBlank()) continue
+            if (store.getString(key) != "true") continue
+            if (!isEnabled(pluginId)) continue
+            if (store.getString(PluginPersistenceCodec.consentKey(pluginId)).isNullOrBlank()) continue
+            return true
+        }
+        return false
     }
 
     fun isBackgroundAutoOptIn(pluginId: String): Boolean =

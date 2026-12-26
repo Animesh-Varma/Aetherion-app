@@ -47,7 +47,7 @@ data class PluginPermissions(
     }
 }
 
-/** Authoritative plugin metadata from the app-owned built-in manifest or a Hub manifest. */
+/** Authoritative plugin metadata from the app-owned Included manifest or a Hub manifest. */
 @Serializable
 data class PluginManifest(
     val id: String = "",
@@ -56,7 +56,7 @@ data class PluginManifest(
     val version: String = "",
     val publisher: String = "",
     val description: String = "",
-    val source: String = "built-in",
+    val source: String = "included",
     @SerialName("hub_reviewed") val hubReviewed: Boolean = false,
     @SerialName("action_label") val actionLabel: String = "Run",
     @SerialName("confirm_run") val confirmRun: Boolean = false,
@@ -98,7 +98,7 @@ data class PluginDescriptor(
     val backgroundSyncSeconds: Int = 0
 ) {
     val isCustom: Boolean get() = module.startsWith("custom.")
-    val isBuiltIn: Boolean get() = source == "built-in"
+    val isIncluded: Boolean get() = source == "included"
     val isUnofficial: Boolean get() = source == "unofficial"
 }
 

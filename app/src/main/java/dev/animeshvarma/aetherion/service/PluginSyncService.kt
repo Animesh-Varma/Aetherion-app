@@ -16,30 +16,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.animeshvarma.aetherion.MainActivity
 import dev.animeshvarma.aetherion.R
 import dev.animeshvarma.aetherion.plugins.PluginAutoSync
-import dev.animeshvarma.aetherion.plugins.PluginManifestRepository
 import dev.animeshvarma.aetherion.plugins.PluginPersistenceStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class PluginSyncEligibility @Inject constructor(
-    private val store: PluginPersistenceStore,
-    private val manifestRepository: PluginManifestRepository
+    private val store: PluginPersistenceStore
 ) {
-    fun eligible(): Boolean = manifestRepository.bundledManifest().any { manifest ->
-        manifest.backgroundSyncSeconds > 0 &&
-            manifest.permissions.backgroundWork &&
-            !store.isDeleted(manifest.id) &&
-            store.isEnabled(manifest.id) &&
-            store.isBackgroundAutoOptIn(manifest.id) &&
-            store.hasConsent(
-                manifest.id,
-                manifest.version,
-                manifest.hash,
-                manifest.permissions,
-                manifest.backgroundSyncSeconds
-            )
-    }
+    fun eligible(): Boolean = store.hasEnabledBackgroundAutoOptIn()
 }
 
 @Singleton

@@ -40,12 +40,11 @@ class VendoredSdkSyncTest {
             .filter { it.extension == "py" }
             .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
 
-        assertEquals(34, files.size)
+        assertEquals(31, files.size)
         assertEquals(files.size.toString(), manifest["files"])
-        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/profile_viewer.py" })
-        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/set_note.py" })
-        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/euterpe.py" })
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/__init__.py" })
         assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "aetherion/modules/media.py" })
+        assertTrue(files.none { it.relativeTo(root).invariantSeparatorsPath.matches(Regex("plugins/(profile_viewer|set_note|euterpe)\\.py")) })
 
         val digest = MessageDigest.getInstance("SHA-256")
         for (file in files) {

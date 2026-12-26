@@ -24,6 +24,8 @@ class PluginPersistenceStoreTest {
         override fun remove(key: String) {
             values.remove(key)
         }
+
+        override fun allKeys(): Set<String> = values.keys.toSet()
     }
 
     private fun schema(): PluginUiSchema = PluginUiSchema(
@@ -551,6 +553,8 @@ class PluginConsentStorageTest {
         override fun remove(key: String) {
             values.remove(key)
         }
+
+        override fun allKeys(): Set<String> = values.keys.toSet()
     }
 
     @Test
@@ -579,5 +583,27 @@ class PluginConsentStorageTest {
         assertTrue(persistence.isHubUpdateOptOut("euterpe"))
         persistence.clearPluginState("euterpe", "plugins.euterpe")
         assertFalse(persistence.isHubUpdateOptOut("euterpe"))
+    }
+
+    @Test
+    fun backgroundForegroundServiceEligibilityScansInstalledAutoOptInPlugins() {
+        val store = MemoryStore()
+        val persistence = PluginPersistenceStore(store)
+        val perms = PluginPermissions(actions = listOf("notes.create"), backgroundWork = true)
+        assertFalse(persistence.hasEnabledBackgroundAutoOptIn())
+
+        persistence.saveConsent("euterpe", "0.0.1", "hash-a", perms, 300)
+        persistence.setBackgroundAutoOptIn("euterpe", true)
+        assertFalse("disabled plugin is not eligible", persistence.hasEnabledBackgroundAutoOptIn())
+
+        persistence.setEnabled("euterpe", true)
+        assertTrue("enabled + auto opt-in + consent is eligible", persistence.hasEnabledBackgroundAutoOptIn())
+
+        persistence.setBackgroundAutoOptIn("euterpe", false)
+        assertFalse(persistence.hasEnabledBackgroundAutoOptIn())
+
+        persistence.setBackgroundAutoOptIn("euterpe", true)
+        persistence.clearConsent("euterpe")
+        assertFalse("cleared consent clears auto and eligibility", persistence.hasEnabledBackgroundAutoOptIn())
     }
 }
