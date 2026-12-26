@@ -95,8 +95,10 @@ The v0.0.1 preview includes:
     confirmation where applicable; manifest-declared background auto-sync (Euterpe) is covered by
     the standing background/auto-update consent shown before enabling the plugin and uses an
     internal approved run. Eligible background plugins keep a foreground service + notification
-    so updates can continue while Aetherion is not in the foreground; device battery optimizations
-    can still stop it.
+    so updates can continue while Aetherion is not in the foreground; on Android 15+ the
+    `dataSync` foreground service is limited to 6 hours per 24 hours and stops cleanly when the
+    system timeout fires, restarting on the next foreground interaction. Device battery
+    optimizations can still stop it.
   - Discovery and import inspection never execute custom plugin code: module names come from
     file listing, and scopes are read statically from the literal `PLUGIN_PERMISSIONS` in a
     `.py` file with top-level `build_ui()`/`run()` definitions. A custom module is imported
@@ -116,19 +118,24 @@ The v0.0.1 preview includes:
   and lyric poetry. It first reads the device's currently playing media session through the host
   (`media.read`) — event-driven via notification-listener media sessions, so the note updates
   immediately when a track starts or changes without network polling or waiting for a Last.fm
-  scrobble. When no local media session is playing it falls back to the public community Last.fm
-  RSS feed at `lfm.xiffy.nl` using only a Last.fm username (no API key/secret; official Last.fm
-  API reads now require Pro), with a low-frequency **60-second** fallback poll. It updates a Note
+  scrobble. When local media has not been observed (or after a fresh process start with no
+  playing session), it falls back to the public community Last.fm RSS feed at `lfm.xiffy.nl`
+  using only a Last.fm username (no API key/secret; official Last.fm API reads now require Pro),
+  with a low-frequency **60-second** fallback poll. It updates a Note
   with a text template, optional matching Instagram music (title + artist fuzzy matching),
   animated themes or normal colors, and idle text/GIF fallbacks including Text + GIF. Permissions
   are `media.read`, `notes.read`, `notes.create`, `lfm.xiffy.nl`, settings storage,
   `background_work: true`, `no_step: false` and `background_sync_seconds: 60`. Local media
   changes trigger updates immediately and Euterpe skips duplicate auto-sync Note writes until
-  source/track/text/style/username changes; when local playback stops a two-minute grace timer
-  runs before switching to the idle note, and automatic idle runs fall back to text when no
-  ephemeral GIF is stored. A foreground service with a low-importance notification keeps
-  background plugins alive when the app leaves the foreground. A plugin settings card opens
-  Android notification-access settings needed for local now-playing detection.
+  source/track/text/style/username changes. When local playback stops a two-minute grace timer
+  runs before switching to the idle note; during that grace the fallback feed does not override
+  local playback state, and after the idle check fallback polling resumes while Euterpe ignores
+  the stale recent local scrobble until a different track appears. Automatic idle runs fall back
+  to text when no ephemeral GIF is stored. A foreground service with a low-importance
+  notification keeps background plugins alive when the app leaves the foreground. A plugin
+  settings card opens Android notification-access settings needed for local now-playing
+  detection; on Android 13+ the app also requests POST_NOTIFICATIONS once for the service
+  notification.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
