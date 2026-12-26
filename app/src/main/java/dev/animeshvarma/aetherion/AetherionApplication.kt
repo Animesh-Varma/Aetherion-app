@@ -10,6 +10,7 @@ import dagger.hilt.android.HiltAndroidApp
 import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
 import dev.animeshvarma.aetherion.network.CronetTransport
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.plugins.PluginAutoSync
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -26,6 +27,9 @@ class AetherionApplication : Application() {
 
     @Inject
     lateinit var appForegroundState: AppForegroundState
+
+    @Inject
+    lateinit var pluginAutoSync: PluginAutoSync
 
     private val startedActivities = AtomicInteger(0)
     private val initialForegroundSeeded = AtomicBoolean(false)
@@ -49,6 +53,10 @@ class AetherionApplication : Application() {
             apiClient.onInitialNetworkBinding()
             apiClient.onAppForeground()
             initialForegroundSeeded.set(true)
+        }
+
+        if (::pluginAutoSync.isInitialized) {
+            pluginAutoSync.start()
         }
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

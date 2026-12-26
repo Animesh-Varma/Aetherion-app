@@ -287,10 +287,10 @@ class PluginPersistenceStoreTest {
     fun pluginEnabledFlagDefaultsTrueAndPersists() {
         val store = MemoryStore()
         val persistence = PluginPersistenceStore(store)
-        assertTrue(persistence.isEnabled("set_note"))
+        assertFalse(persistence.isEnabled("set_note"))
         persistence.setEnabled("set_note", false)
         assertFalse(persistence.isEnabled("set_note"))
-        assertTrue(persistence.isEnabled("profile_viewer"))
+        assertFalse("plugins are disabled by default", persistence.isEnabled("profile_viewer"))
         persistence.setEnabled("set_note", true)
         assertTrue(persistence.isEnabled("set_note"))
         assertEquals("plugins.set_note.enabled", PluginPersistenceCodec.enabledKey("set_note"))

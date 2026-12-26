@@ -20,8 +20,8 @@ from aetherion.ui import (
 
 PLUGIN_ID = "set_note"
 PLUGIN_TITLE = "Set Note"
-PLUGIN_DESCRIPTION = "Share a note with text, music, location, GIF, color and audience options."
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_DESCRIPTION = "Share a note with text, music, location, GIF, themes or normal colors, and audience options."
+PLUGIN_VERSION = "1.1.0"
 PLUGIN_AUTHOR = "Animesh Varma"
 PLUGIN_ACTION_LABEL = "Share note"
 PLUGIN_PERMISSIONS = {
@@ -67,6 +67,25 @@ STYLE_OPTIONS = [
         "text_hex": "#132020",
     },
 ]
+
+COLOR_OPTIONS = [
+    {"id": "white", "label": "White", "background_hex": "#FFFFFF", "text_hex": "#111111"},
+    {"id": "black", "label": "Black", "background_hex": "#121212", "text_hex": "#FFFFFF"},
+    {"id": "gray", "label": "Gray", "background_hex": "#3A3A3C", "text_hex": "#FFFFFF"},
+    {"id": "red", "label": "Red", "background_hex": "#FF3B30", "text_hex": "#FFFFFF"},
+    {"id": "orange", "label": "Orange", "background_hex": "#FF9500", "text_hex": "#111111"},
+    {"id": "yellow", "label": "Yellow", "background_hex": "#FFCC00", "text_hex": "#111111"},
+    {"id": "green", "label": "Green", "background_hex": "#34C759", "text_hex": "#111111"},
+    {"id": "teal", "label": "Teal", "background_hex": "#30B0C7", "text_hex": "#111111"},
+    {"id": "blue", "label": "Blue", "background_hex": "#0A84FF", "text_hex": "#FFFFFF"},
+    {"id": "purple", "label": "Purple", "background_hex": "#AF52DE", "text_hex": "#FFFFFF"},
+    {"id": "pink", "label": "Pink", "background_hex": "#FF2D55", "text_hex": "#FFFFFF"},
+]
+STYLE_OPTIONS.extend(COLOR_OPTIONS)
+COLOR_PROTOCOL = {
+    item["id"]: (item["background_hex"], item["text_hex"])
+    for item in COLOR_OPTIONS
+}
 
 # Captured v460 style/theme protocol presets: (background hex, activation_type).
 STYLE_PROTOCOL = {
@@ -124,7 +143,7 @@ def build_ui() -> UIBuilder:
                 label="Style",
                 options=STYLE_OPTIONS,
                 default="default",
-                description="Color style for text and GIF notes.",
+                description="Theme or normal color for text, GIF, music and location notes.",
             ),
             "visibility": DropdownField(
                 label="Share with",
@@ -215,12 +234,17 @@ def _style_payload(options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     style_id = str(options.get("style") or "default").strip().lower()
     if style_id in ("", "default"):
         return None
-    if style_id not in STYLE_PROTOCOL:
+    if style_id in STYLE_PROTOCOL:
+        background_hex, activation_type = STYLE_PROTOCOL[style_id]
+        text_hex = STYLE_TEXT_HEX
+    elif style_id in COLOR_PROTOCOL:
+        background_hex, text_hex = COLOR_PROTOCOL[style_id]
+        activation_type = "user_led_customization"
+    else:
         raise ValueError("Pick a valid style.")
-    background_hex, activation_type = STYLE_PROTOCOL[style_id]
     return {
-        "text_color_hex": STYLE_TEXT_HEX,
-        "secondary_text_color_hex": STYLE_TEXT_HEX,
+        "text_color_hex": text_hex,
+        "secondary_text_color_hex": text_hex,
         "background_color_hex": background_hex,
         "activation_type": activation_type,
     }
@@ -254,11 +278,9 @@ def run(
         attachments = [value for value in (music, location, gif) if value is not None]
         if len(attachments) > 1:
             raise ValueError("Choose one of music, location, or GIF.")
-        if style is not None and (music is not None or location is not None):
-            raise ValueError("Styles work with text or GIF notes.")
         if not text and not attachments:
             raise ValueError("Write a note or add music, a location, or a GIF.")
-        if gif is not None and style is not None:
+        if style is not None:
             color: Any = style
         elif gif is not None:
             color = "gif"
@@ -266,8 +288,6 @@ def run(
             color = "music"
         elif location is not None:
             color = "location"
-        elif style is not None:
-            color = style
         else:
             color = "default"
 

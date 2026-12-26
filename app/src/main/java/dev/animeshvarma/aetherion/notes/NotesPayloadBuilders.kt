@@ -240,9 +240,6 @@ object NotesPayloadBuilders {
         require(attachments.size <= 1) {
             "Only one primary attachment variant is supported by captured protocol shapes"
         }
-        require(spec.customization == null || (spec.music == null && spec.location == null)) {
-            "Custom colour combined with music or location is not captured"
-        }
         require(spec.text.isNotBlank() || attachments.isNotEmpty()) {
             "Text may be empty only when music, GIF, or location is attached"
         }
@@ -297,6 +294,9 @@ object NotesPayloadBuilders {
             when {
                 music != null -> {
                     put("text", spec.text)
+                    if (customization != null) {
+                        put("note_customization", customizationJson(customization))
+                    }
                     put("note_creation_source", spec.creationSource.wireValue)
                     put(
                         "note_create_info",
@@ -323,6 +323,9 @@ object NotesPayloadBuilders {
                 }
                 location != null -> {
                     put("text", spec.text)
+                    if (customization != null) {
+                        put("note_customization", customizationJson(customization))
+                    }
                     put("note_creation_source", spec.creationSource.wireValue)
                     put(
                         "note_create_info",

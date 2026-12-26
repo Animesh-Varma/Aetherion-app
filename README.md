@@ -37,8 +37,17 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
 ## Unreleased on `master` (next pre-release)
 
 - **Plugins manager** replacing the Scripts tab:
-  - **Installed** tab with plugin cards, an enable/disable switch, a clickable
-    Enabled/Disabled status control, **Settings** and **Delete**.
+  - **Installed** tab with plugin cards (monogram, quiet source badge, publisher, description),
+    an enable/disable switch, a clickable Enabled/Disabled status control, **Settings** and
+    **Delete**. All plugins start disabled by default and become enabled only after the user
+    consents and turns them on.
+  - **Logs tab** shows plugin activity only (sanitized messages from plugin runs, including
+    background auto-updates), not network traffic logs.
+  - **Automatic native preparation**: before each plugin SDK call the host performs the relevant
+    read-only native preparation itself (composer preloads before `notes.create`, music shelf /
+    filter reads before `notes.find_music`, profile/viewer refreshes before profile and Notes
+    read actions), unless the plugin opts out with `no_step: true`. Plugin developers do not
+    script these steps.
   - **Hub** tab is present but the Hub repository is not online; it shows a neutral "not
     available in this build" panel.
   - **Settings** opens each plugin's hosted UI; system Back and the top-bar Back behave the
@@ -96,15 +105,20 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     persisted in plain preferences.
   - Deleting a built-in plugin hides it until **Restore hidden built-ins** is used or app data
     is cleared; reinstalling over existing data does not restore it.
-- **Euterpe** (`euterpe` v1.1.0): the Last.fm Notes plugin named for the Greek Muse of music
+- **Euterpe** (`euterpe` v1.2.0): the Last.fm Notes plugin named for the Greek Muse of music
   and lyric poetry. Because Last.fm now requires Pro to create API keys (and for read methods),
   Euterpe asks only for a Last.fm username and reads the public Last.fm RSS feed at
   `lfm.xiffy.nl` through `net.get_text`; no API key or secret is stored. It updates a Note
   using a text template, optional Instagram music attachment matched by title + artist
-  (with album and fuzzy normalization for obscure tracks), theme, and idle text/GIF/theme
-  fallbacks. Permissions are `notes.read`, `notes.create`, `lfm.xiffy.nl`, settings storage
-  and `background_work: true` (it requests background work; no background scheduler exists in
-  this build yet). The idle GIF/mode descriptions explain when each fallback applies.
+  (with album and fuzzy normalization for obscure tracks), animated themes or normal note
+  colors (plain `user_led_customization` colors work with text, GIF and music notes), and idle
+  text + GIF fallbacks including combined Text + GIF modes. Permissions are `notes.read`,
+  `notes.create`, `lfm.xiffy.nl`, settings storage, `background_work: true` and `no_step: false`.
+  The host auto-runs Euterpe every **7 seconds** while it is enabled, consented and the app
+  process is alive; Euterpe skips duplicate Note writes until the track/text/style changes
+  (and refreshes at least every 6 hours). This is an in-process loop, not a persistent
+  foreground service surviving process death. The idle GIF/mode descriptions explain when each
+  fallback applies.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
@@ -150,7 +164,9 @@ Known limitations:
   (`lfm.xiffy.nl`), which may change or go offline; Last.fm's official API now requires Pro
   for new keys/read methods. Network allowlists in this build are narrow
   (`ws.audioscrobbler.com` for JSON, `lfm.xiffy.nl` for text/XML).
-- No background daemon, scheduled automation, multi-account switching, or broad device coverage.
+- No persistent background foreground-service/daemon surviving process death; Euterpe's 7s
+  auto-update loop runs only while the app process is alive. No scheduled automation,
+  multi-account switching, or broad device coverage.
 - Debug-only 64-bit APK (arm64-v8a + x86_64); release signing/ABI packaging pending.
 - Protocol behaviour can change; no claim of avoiding platform enforcement or account risk.
 

@@ -167,7 +167,7 @@ class PluginPersistenceStore(
     }
 
     fun isEnabled(pluginId: String): Boolean =
-        store.getString(PluginPersistenceCodec.enabledKey(pluginId)) != "false"
+        store.getString(PluginPersistenceCodec.enabledKey(pluginId)) == "true"
 
     fun setEnabled(pluginId: String, enabled: Boolean) {
         store.putString(PluginPersistenceCodec.enabledKey(pluginId), if (enabled) "true" else "false")

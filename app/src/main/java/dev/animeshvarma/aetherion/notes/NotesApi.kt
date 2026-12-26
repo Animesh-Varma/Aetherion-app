@@ -181,6 +181,7 @@ object NotesApi {
     }
 
     enum class NoteActivationType(val wireValue: String) {
+        USER_LED_CUSTOMIZATION("user_led_customization"),
         EOY_2026_BATTERY("eoy_2026_battery"),
         EOY_2026_POOP("eoy_2026_poop"),
         EOY_2026_ZZZ("eoy_2026_zzz"),

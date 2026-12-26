@@ -59,6 +59,7 @@ def _empty_permissions() -> Dict[str, Any]:
         "storage": False,
         "secrets": [],
         "background_work": False,
+        "no_step": False,
     }
 
 
@@ -85,12 +86,16 @@ def _normalize_permissions(raw: Any) -> Dict[str, Any]:
     background_work = raw.get("background_work", False)
     if not isinstance(background_work, bool):
         raise ValueError("PLUGIN_PERMISSIONS.background_work must be a bool")
+    no_step = raw.get("no_step", False)
+    if not isinstance(no_step, bool):
+        raise ValueError("PLUGIN_PERMISSIONS.no_step must be a bool")
     return {
         "actions": string_list("actions"),
         "network_domains": [item.lower() for item in string_list("network_domains")],
         "storage": storage,
         "secrets": string_list("secrets"),
         "background_work": background_work,
+        "no_step": no_step,
     }
 
 

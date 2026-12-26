@@ -14,6 +14,8 @@ import dev.animeshvarma.aetherion.network.ExternalTextClient
 import dev.animeshvarma.aetherion.network.InstagramApiClient
 import dev.animeshvarma.aetherion.network.InstagramComposerActivityApi
 import dev.animeshvarma.aetherion.network.OkHttpExternalJsonTransport
+import dev.animeshvarma.aetherion.network.NativeStepRunner
+import dev.animeshvarma.aetherion.network.NativeSteps
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.notes.InstagramNotesPickerTransport
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
@@ -141,6 +143,13 @@ object PluginsModule {
 
     @Provides
     @Singleton
+    fun provideNativeSteps(
+        preWriteActivity: PreWriteActivity,
+        api: ComposerActivityApi
+    ): NativeSteps = NativeStepRunner(preWriteActivity, api)
+
+    @Provides
+    @Singleton
     fun provideProfileViewClient(
         apiClient: InstagramApiClient
     ): ProfileViewClient = ProfileViewClient(InstagramProfileViewTransport(apiClient))
@@ -154,6 +163,7 @@ object PluginsModule {
         externalTextClient: ExternalTextClient,
         profileViewClient: ProfileViewClient,
         preWriteActivity: PreWriteActivity,
+        nativeSteps: NativeSteps,
         appForegroundState: AppForegroundState
     ): PluginActionDispatcher {
         val notesHandler = NotesActionHandler(
@@ -164,6 +174,7 @@ object PluginsModule {
             handler = notesHandler,
             profileClient = profileViewClient,
             preWriteActivity = preWriteActivity,
+            nativeSteps = nativeSteps,
             notesPickerClient = notesPickerClient,
             externalJsonClient = externalJsonClient,
             externalTextClient = externalTextClient,

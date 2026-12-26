@@ -88,7 +88,8 @@ class PluginManifestRepository(
         confirmRun = true,
         confirmTitle = "Run ${staged.stem}?",
         confirmMessage = "This unofficial plugin runs in-process with app permissions.",
-        permissions = permissions
+        permissions = permissions,
+        backgroundSyncSeconds = 0
     )
 
     private fun PluginManifest.toDescriptor(
@@ -108,7 +109,8 @@ class PluginManifestRepository(
         confirmRun = confirmRun,
         confirmTitle = confirmTitle,
         confirmMessage = confirmMessage,
-        permissions = permissions
+        permissions = permissions,
+        backgroundSyncSeconds = backgroundSyncSeconds.coerceAtLeast(0)
     )
 
     companion object {

@@ -46,6 +46,7 @@ class PluginHostStaticDiscoveryTest {
                     "storage": True,
                     "secrets": ["api_key"],
                     "background_work": True,
+                    "no_step": True,
                 }
                 def build_ui():
                     return {"plugin_title": "x", "plugin_description": "", "settings": {}}
@@ -84,6 +85,7 @@ class PluginHostStaticDiscoveryTest {
             assertTrue("declared scope parsed", output.contains("\"profile.read\""))
             assertTrue("network host normalized", output.contains("\"ws.audioscrobbler.com\""))
             assertTrue("background permission parsed", output.contains("\"background_work\": true"))
+            assertTrue("no_step flag parsed", output.contains("\"no_step\": true"))
             assertEquals(false, marker.exists())
 
             // A .pyc staged file must be rejected for static inspection without executing.

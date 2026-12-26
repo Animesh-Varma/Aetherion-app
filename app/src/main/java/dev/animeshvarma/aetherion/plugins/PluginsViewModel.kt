@@ -107,7 +107,8 @@ class PluginsViewModel @Inject constructor(
     private val notesPickerClient: NotesPickerClient,
     private val hubRepository: PluginHubRepository,
     private val pluginFiles: PluginFiles,
-    private val appForegroundState: AppForegroundState
+    private val appForegroundState: AppForegroundState,
+    private val logCenter: PluginLogCenter
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PluginsUiState())
@@ -142,7 +143,9 @@ class PluginsViewModel @Inject constructor(
                         .count { store.isDeleted(it.id) }
                     Triple(
                         visible,
-                        visible.filter { store.isEnabled(it.id) }.map { it.id }.toSet(),
+                        visible.filter { store.isEnabled(it.id) && !consentRequired(it) }
+                            .map { it.id }
+                            .toSet(),
                         hiddenBuiltIns
                     )
                 }
@@ -1062,6 +1065,7 @@ class PluginsViewModel @Inject constructor(
             }
             return
         }
+        val pluginLabel = descriptor.title
         val options = PluginJson.optionsPayload(schema, current.persistedValues, current.values)
         synchronized(lock) {
             if (_state.value.running) return
@@ -1106,12 +1110,12 @@ class PluginsViewModel @Inject constructor(
                                 dispatcher.handle(
                                     request = request,
                                     approval = approval,
-                                    hostLog = { message -> appendLog(message) },
+                                    hostLog = { message -> appendLog(message, pluginLabel) },
                                     permissions = grantedPermissions
                                 )
                             }
                         },
-                        onLog = { message -> appendLog(message) }
+                        onLog = { message -> appendLog(message, pluginLabel) }
                     )
                 }
             }
@@ -1130,7 +1134,7 @@ class PluginsViewModel @Inject constructor(
                 val message = PluginLogSanitizer.sanitize(
                     throwable.message ?: throwable.javaClass.simpleName
                 ).ifBlank { "Plugin execution failed." }
-                appendLog("Plugin runtime error: $message")
+                appendLog("Plugin runtime error: $message", pluginLabel)
                 synchronized(lock) {
                     _state.value = _state.value.copy(
                         running = false,
@@ -1148,21 +1152,24 @@ class PluginsViewModel @Inject constructor(
         return _state.value.plugins.firstOrNull { it.id == id }
     }
 
-    private fun appendLog(raw: String) {
+    private fun appendLog(raw: String, pluginTitle: String? = null) {
         val text = PluginLogSanitizer.sanitize(raw)
         if (text.isBlank()) return
+        val label = pluginTitle ?: selectedDescriptor()?.title ?: "Plugin"
         val now = System.currentTimeMillis()
         synchronized(lock) {
             val current = _state.value
             val last = current.logs.lastOrNull()
-            if (last != null && last.text == text && now - last.timestamp in 0..200) return
-            val entry = PluginLogEntry(
-                id = logCounter.incrementAndGet(),
-                timestamp = now,
-                text = text
-            )
-            _state.value = current.copy(logs = (current.logs + entry).takeLast(500))
+            if (last == null || last.text != text || now - last.timestamp !in 0..200) {
+                val entry = PluginLogEntry(
+                    id = logCounter.incrementAndGet(),
+                    timestamp = now,
+                    text = text
+                )
+                _state.value = current.copy(logs = (current.logs + entry).takeLast(500))
+            }
         }
+        logCenter.append(label, text)
     }
 
     private val logCounter = logId

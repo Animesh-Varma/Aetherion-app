@@ -39,12 +39,17 @@ class BundledPluginManifestTest {
         val euterpe = manifest().plugins.first { it.id == "euterpe" }
         assertEquals("Euterpe", euterpe.title)
         assertTrue(euterpe.description.contains("Last.fm"))
-        assertEquals("1.1.0", euterpe.version)
+        assertEquals("1.2.0", euterpe.version)
+        assertEquals(7, euterpe.backgroundSyncSeconds)
         assertEquals(listOf("notes.read", "notes.create"), euterpe.permissions.actions)
         assertEquals(listOf("lfm.xiffy.nl"), euterpe.permissions.networkDomains)
         assertTrue("Euterpe requests background work", euterpe.permissions.backgroundWork)
         assertTrue(euterpe.permissions.storage)
         assertTrue("Euterpe is username-only", euterpe.permissions.secrets.isEmpty())
+        assertFalse("Euterpe wants automatic native steps", euterpe.permissions.noStep)
+        assertEquals("1.1.0", manifest().plugins.first { it.id == "set_note" }.version)
+        assertEquals(0, manifest().plugins.first { it.id == "set_note" }.backgroundSyncSeconds)
+        assertEquals(0, manifest().plugins.first { it.id == "profile_viewer" }.backgroundSyncSeconds)
     }
 
     @Test

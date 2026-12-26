@@ -18,7 +18,8 @@ data class PluginPermissions(
     @SerialName("network_domains") val networkDomains: List<String> = emptyList(),
     val storage: Boolean = false,
     val secrets: List<String> = emptyList(),
-    @SerialName("background_work") val backgroundWork: Boolean = false
+    @SerialName("background_work") val backgroundWork: Boolean = false,
+    @SerialName("no_step") val noStep: Boolean = false
 ) {
     fun signature(): String = buildString {
         append(actions.map { it.lowercase() }.distinct().sorted().joinToString(","))
@@ -30,6 +31,8 @@ data class PluginPermissions(
         append(secrets.distinct().sorted().joinToString(","))
         append('|')
         append(backgroundWork)
+        append('|')
+        append(noStep)
     }
 
     fun expandedFrom(previous: PluginPermissions): Boolean {
@@ -60,6 +63,7 @@ data class PluginManifest(
     @SerialName("confirm_title") val confirmTitle: String = "",
     @SerialName("confirm_message") val confirmMessage: String = "",
     val hash: String = "",
+    @SerialName("background_sync_seconds") val backgroundSyncSeconds: Int = 0,
     val permissions: PluginPermissions = PluginPermissions()
 )
 
@@ -90,7 +94,8 @@ data class PluginDescriptor(
     val confirmRun: Boolean = false,
     val confirmTitle: String = "",
     val confirmMessage: String = "",
-    val permissions: PluginPermissions = PluginPermissions()
+    val permissions: PluginPermissions = PluginPermissions(),
+    val backgroundSyncSeconds: Int = 0
 ) {
     val isCustom: Boolean get() = module.startsWith("custom.")
     val isBuiltIn: Boolean get() = source == "built-in"

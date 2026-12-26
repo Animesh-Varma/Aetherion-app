@@ -613,7 +613,7 @@ private fun PluginConsentDialog(
                     fontWeight = FontWeight.SemiBold
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    permissionItems(plugin.permissions).forEach { line ->
+                    permissionItems(plugin).forEach { line ->
                         PermissionBullet(line)
                     }
                 }
@@ -709,7 +709,8 @@ private fun ConsentLine(label: String, value: String) {
     }
 }
 
-private fun permissionItems(permissions: PluginPermissions): List<String> {
+private fun permissionItems(plugin: PluginDescriptor): List<String> {
+    val permissions = plugin.permissions
     val items = mutableListOf<String>()
     for (action in permissions.actions) {
         items += when (action.lowercase()) {
@@ -731,6 +732,12 @@ private fun permissionItems(permissions: PluginPermissions): List<String> {
         "Run in the background"
     } else {
         "Run only while Aetherion is open"
+    }
+    if (permissions.noStep) {
+        items += "Skip automatic native preparation steps"
+    }
+    if (plugin.backgroundSyncSeconds > 0) {
+        items += "Auto-update every ${plugin.backgroundSyncSeconds} seconds while enabled"
     }
     if (items.isEmpty()) items += "No host permissions requested"
     return items

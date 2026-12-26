@@ -105,7 +105,7 @@ private fun MainTabbedWorkspace(viewModel: MainViewModel) {
         ) {
             when (selectedTab) {
                 0 -> ProfileScreen(viewModel = viewModel)
-                1 -> LogsScreen(viewModel = viewModel)
+                1 -> LogsScreen()
                 2 -> PluginsScreen(mainViewModel = viewModel)
             }
         }

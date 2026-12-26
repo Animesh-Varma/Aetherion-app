@@ -374,22 +374,30 @@ class NotesFoundationTest {
                 .obj("location_note_create_info")!!.str("location_id")
         )
 
-        assertThrows {
-            NotesPayloadBuilders.buildCreateInboxTrayItemVariables(
-                NoteCreateSpec(
-                    text = "x",
-                    music = MusicNoteCreateInfo(
-                        0, "cluster", null, 1, "asset", 15, "browse", "alacorn"
-                    ),
-                    customization = NoteCustomization(
-                        textColorHex = "#111111",
-                        secondaryTextColorHex = "#222222",
-                        backgroundColorHex = "#333333",
-                        activationType = "eoy_2026_battery"
-                    )
+        val musicColor = NotesPayloadBuilders.buildCreateInboxTrayItemVariables(
+            NoteCreateSpec(
+                text = "x",
+                music = MusicNoteCreateInfo(
+                    0, "cluster", null, 1, "asset", 15, "browse", "alacorn"
+                ),
+                customization = NoteCustomization(
+                    textColorHex = "#FFFFFF",
+                    secondaryTextColorHex = "#FFFFFF",
+                    backgroundColorHex = "#0A84FF",
+                    activationType = "user_led_customization"
                 )
             )
-        }
+        ).obj("request")!!.obj("additional_params")!!.obj("note_create_params")!!
+        assertEquals(
+            listOf("text", "note_customization", "note_creation_source", "note_create_info"),
+            musicColor.keys.take(4).toList()
+        )
+        assertEquals("1", musicColor.str("note_style"))
+        assertEquals(
+            "user_led_customization",
+            musicColor.obj("note_customization")!!.str("activation_type")
+        )
+        assertEquals("#0A84FF", musicColor.obj("note_customization")!!.str("background_color_hex"))
     }
 
     @Test

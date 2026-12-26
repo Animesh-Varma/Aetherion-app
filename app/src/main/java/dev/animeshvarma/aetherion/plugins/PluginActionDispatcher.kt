@@ -3,6 +3,7 @@ package dev.animeshvarma.aetherion.plugins
 import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalTextClient
+import dev.animeshvarma.aetherion.network.NativeSteps
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.notes.NotesActionClassification
@@ -41,6 +42,7 @@ class PluginActionDispatcher(
     private val handler: NotesActionHandler,
     private val profileClient: ProfileViewClient? = null,
     private val preWriteActivity: PreWriteActivity? = null,
+    private val nativeSteps: NativeSteps? = null,
     private val notesPickerClient: NotesPickerClient? = null,
     private val externalJsonClient: ExternalJsonClient? = null,
     private val externalTextClient: ExternalTextClient? = null,
@@ -77,9 +79,11 @@ class PluginActionDispatcher(
         }
 
         if (action in PROFILE_READ_ACTIONS) {
+            prepareNative(action, permissions, hostLog)
             return handleProfileAction(request)
         }
         if (action == ACTION_NOTES_FIND_MUSIC) {
+            prepareNative(action, permissions, hostLog)
             return handleFindMusic(request)
         }
         if (action == ACTION_NET_GET_JSON) {
@@ -117,9 +121,7 @@ class PluginActionDispatcher(
         ) {
             return PluginJson.failedResponse(request.requestId, NotesErrorMapper.notSupported().message)
         }
-        if (spec.action == NotesActionRegistry.CREATE) {
-            preWriteActivity?.run(hostLog)
-        }
+        prepareNative(action, permissions, hostLog)
 
         val result = handler.handle(
             NotesActionRequest(
@@ -129,6 +131,19 @@ class PluginActionDispatcher(
             )
         )
         return mapResult(request.requestId, result)
+    }
+
+    private suspend fun prepareNative(
+        action: String,
+        permissions: PluginPermissions,
+        hostLog: (String) -> Unit
+    ) {
+        if (permissions.noStep) return
+        if (nativeSteps != null) {
+            nativeSteps.prepare(action, hostLog)
+        } else if (action == NotesActionRegistry.CREATE) {
+            preWriteActivity?.run(hostLog)
+        }
     }
 
     private fun payloadText(request: PluginActionRequest, key: String): String =

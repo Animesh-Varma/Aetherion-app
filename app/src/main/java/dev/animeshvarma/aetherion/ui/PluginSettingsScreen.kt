@@ -1462,7 +1462,11 @@ private fun PluginHeaderBadge(plugin: PluginDescriptor) {
 @Composable
 private fun PluginBehaviorBadge(plugin: PluginDescriptor) {
     val background = plugin.permissions.backgroundWork
-    val label = if (background) "Background work allowed" else "Foreground only"
+    val label = when {
+        plugin.backgroundSyncSeconds > 0 -> "Background every ${plugin.backgroundSyncSeconds}s"
+        background -> "Background work allowed"
+        else -> "Foreground only"
+    }
     val description = if (background) {
         "plugin-behavior:${plugin.id}: background work requested; may run or act while Aetherion is in the background"
     } else {

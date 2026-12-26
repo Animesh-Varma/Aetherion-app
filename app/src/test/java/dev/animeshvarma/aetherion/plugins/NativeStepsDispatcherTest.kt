@@ -1,0 +1,82 @@
+package dev.animeshvarma.aetherion.plugins
+
+import dev.animeshvarma.aetherion.AppForegroundState
+import dev.animeshvarma.aetherion.network.NativeSteps
+import dev.animeshvarma.aetherion.notes.NotesActionHandler
+import dev.animeshvarma.aetherion.notes.NotesClient
+import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
+import dev.animeshvarma.aetherion.notes.NotesGraphQlTransport
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class NativeStepsDispatcherTest {
+
+    private class NoopTransport : NotesGraphQlTransport {
+        override suspend fun post(
+            friendlyName: String, rootField: String, docId: String,
+            variablesJson: String, clientEndpoint: String?
+        ): NotesGraphQlHttpResult = NotesGraphQlHttpResult(
+            200,
+            """{"data":{"xdt_get_inbox_tray_items":{"inbox_tray_items":[],"inbox_tray_metadata":null}}}"""
+        )
+    }
+
+    private class RecordingSteps : NativeSteps {
+        val actions = mutableListOf<String>()
+        override suspend fun prepare(action: String, log: (String) -> Unit) {
+            actions += action
+            log("Prepared $action")
+        }
+    }
+
+    private fun dispatcher(steps: NativeSteps): PluginActionDispatcher {
+        val client = NotesClient(
+            transport = NoopTransport(),
+            selfUserIdProvider = { "1001" },
+            selfUsernameProvider = { "synthetic_user" }
+        )
+        return PluginActionDispatcher(
+            handler = NotesActionHandler(client),
+            nativeSteps = steps,
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
+        )
+    }
+
+    private fun parseRequest() = PluginActionRequest(
+        requestId = "req-parse",
+        action = "notes.parse",
+        actionType = "READ",
+        priority = "STANDARD",
+        payload = JsonObject(mapOf("scope" to JsonPrimitive("inbox_tray")))
+    )
+
+    @Test
+    fun hostRunsNativeStepsBeforeSdkAction() = runBlocking {
+        val steps = RecordingSteps()
+        val response = dispatcher(steps).handle(
+            parseRequest(),
+            permissions = PluginPermissions(actions = listOf("notes.read"))
+        )
+        assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
+        assertEquals(listOf("notes.parse"), steps.actions)
+    }
+
+    @Test
+    fun noStepSkipsNativePreparation() = runBlocking {
+        val steps = RecordingSteps()
+        val response = dispatcher(steps).handle(
+            parseRequest(),
+            permissions = PluginPermissions(
+                actions = listOf("notes.read"),
+                noStep = true
+            )
+        )
+        assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
+        assertEquals(emptyList<String>(), steps.actions)
+    }
+}

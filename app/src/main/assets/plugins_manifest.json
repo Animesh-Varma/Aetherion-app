@@ -22,23 +22,25 @@
         "network_domains": [],
         "storage": false,
         "secrets": [],
-        "background_work": false
-      }
+        "background_work": false,
+        "no_step": false
+      },
+      "background_sync_seconds": 0
     },
     {
       "id": "set_note",
       "module": "plugins.set_note",
       "title": "Set Note",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": "Animesh Varma",
-      "description": "Share a note with text, music search, location, GIF, color, audience and comments.",
+      "description": "Share a note with text, music, location, GIF, themes or normal colors, and audience options.",
       "source": "built-in",
       "hub_reviewed": false,
       "action_label": "Share note",
       "confirm_run": true,
       "confirm_title": "Share this note?",
       "confirm_message": "This replaces your current note on the account.",
-      "hash": "325db77b519981b980e562f4251b8686f8e7f480d933e0b45c581c97bccb1dcf",
+      "hash": "dd8d9a55b800114ddebb201b4edd6265d72218207579025d86fc63e4d43ec514",
       "permissions": {
         "actions": [
           "notes.create"
@@ -46,23 +48,25 @@
         "network_domains": [],
         "storage": true,
         "secrets": [],
-        "background_work": false
-      }
+        "background_work": false,
+        "no_step": false
+      },
+      "background_sync_seconds": 0
     },
     {
       "id": "euterpe",
       "module": "plugins.euterpe",
       "title": "Euterpe",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": "Animesh Varma",
-      "description": "Show your latest Last.fm track as an Instagram Note, with idle text, GIF and theme fallbacks.",
+      "description": "Show your latest Last.fm track as an Instagram Note, with themes, normal colors and text + GIF idle fallbacks.",
       "source": "built-in",
       "hub_reviewed": false,
       "action_label": "Update note",
       "confirm_run": true,
       "confirm_title": "Update your note?",
       "confirm_message": "This replaces your current note with your Last.fm activity.",
-      "hash": "05f45fd4ee045495aab432f989c56ce184ab528f9ae53a486feb526d7580d782",
+      "hash": "d6b784a69f81919df5e4b94a11c2897e1c53db2fb194f13b5786c3fa1aafe49d",
       "permissions": {
         "actions": [
           "notes.read",
@@ -73,8 +77,10 @@
         ],
         "storage": true,
         "secrets": [],
-        "background_work": true
-      }
+        "background_work": true,
+        "no_step": false
+      },
+      "background_sync_seconds": 7
     }
   ]
 }
