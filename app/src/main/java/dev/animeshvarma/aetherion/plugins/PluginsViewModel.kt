@@ -132,6 +132,11 @@ class PluginsViewModel @Inject constructor(
                 runCatching {
                     val discovered = PluginRuntime.listPlugins(context)
                     val all = manifestRepository.resolveAll(discovered)
+                    // Drop stored secrets that the current authoritative manifest no longer grants
+                    // (e.g. Euterpe migrated from an API key to username-only).
+                    for (descriptor in all) {
+                        secretStore.retainOnly(descriptor.id, descriptor.permissions.secrets.toSet())
+                    }
                     val visible = all.filterNot { store.isDeleted(it.id) }
                     val hiddenBuiltIns = manifestRepository.bundledManifest()
                         .count { store.isDeleted(it.id) }

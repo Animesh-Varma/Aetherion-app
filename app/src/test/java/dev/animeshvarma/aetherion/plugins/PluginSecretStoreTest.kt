@@ -76,6 +76,23 @@ class PluginSecretStoreTest {
     }
 
     @Test
+    fun retainOnlyRemovesStaleSecretsWhenManifestStopsDeclaringThem() {
+        val backing = MemoryStore()
+        val secrets = PluginSecretStore(backing, FakeCipher())
+        secrets.set("euterpe", "api_key", "old-secret")
+        secrets.set("euterpe", "other", "keep-me")
+        secrets.retainOnly("euterpe", emptySet())
+        assertTrue(secrets.keys("euterpe").isEmpty())
+        assertFalse(backing.values.values.any { it.contains("euterpe") && it.length > 5 })
+        secrets.set("euterpe", "api_key", "new")
+        secrets.retainOnly("euterpe", setOf("api_key"))
+        assertEquals("new", secrets.get("euterpe", "api_key"))
+        secrets.set("euterpe", "stale", "x")
+        secrets.retainOnly("euterpe", setOf("api_key"))
+        assertEquals(setOf("api_key"), secrets.keys("euterpe"))
+    }
+
+    @Test
     fun obviousCredentialKeysAreDetectedButOrdinaryFieldsAreNot() {
         listOf("api_key", "apikey", "API_KEY", "client_secret", "access_token", "password").forEach {
             assertTrue("expected sensitive: $it", PluginPersistenceCodec.isSensitiveKey(it))

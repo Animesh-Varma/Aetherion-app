@@ -1,5 +1,11 @@
-"""Aetherion plugin: show what you're scrobbling on Last.fm as an Instagram Note."""
+"""Aetherion plugin: share your latest Last.fm track as an Instagram Note.
+
+Uses the public community Last.fm RSS feed (lfm.xiffy.nl) with only a Last.fm username, so no
+Last.fm API key or Pro subscription is needed. Official Last.fm API reads now require Pro.
+"""
+import re
 import urllib.parse
+import xml.etree.ElementTree as ET
 from typing import Any, Callable, Dict, Optional
 
 from aetherion.plugins import PluginLogger
@@ -14,16 +20,16 @@ from aetherion.ui import (
 
 PLUGIN_ID = "euterpe"
 PLUGIN_TITLE = "Euterpe"
-PLUGIN_DESCRIPTION = "Show what you're scrobbling on Last.fm as an Instagram Note, with idle text, GIF and theme fallbacks."
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_DESCRIPTION = "Show your latest Last.fm track as an Instagram Note, with idle text, GIF and theme fallbacks."
+PLUGIN_VERSION = "1.1.0"
 PLUGIN_AUTHOR = "Animesh Varma"
 PLUGIN_ACTION_LABEL = "Update note"
 PLUGIN_PERMISSIONS = {
     "actions": ["notes.read", "notes.create"],
-    "network_domains": ["ws.audioscrobbler.com"],
+    "network_domains": ["lfm.xiffy.nl"],
     "storage": True,
-    "secrets": ["api_key"],
-    "background_work": False,
+    "secrets": [],
+    "background_work": True,
 }
 PLUGIN_CONFIRM_RUN = True
 PLUGIN_CONFIRM_TITLE = "Update your note?"
@@ -45,6 +51,8 @@ STYLE_PROTOCOL = {
 STYLE_TEXT_HEX = "#132020"
 
 IDLE_MODES = ["Text", "GIF", "Text + theme", "GIF + theme"]
+USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+LASTFM_FEED_BASE = "https://lfm.xiffy.nl/"
 VISIBILITIES = {
     "friends": "FRIENDS",
     "all": "FRIENDS",
@@ -66,53 +74,48 @@ def build_ui() -> UIBuilder:
         title=PLUGIN_TITLE,
         description=PLUGIN_DESCRIPTION,
         settings={
-            "api_key": StringField(
-                label="Last.fm API key",
-                default="",
-                description="Create an API key at last.fm/api/account/create.",
-                persistent=True,
-            ),
             "username": StringField(
                 label="Last.fm username",
                 default="",
-                description="Your Last.fm profile name.",
+                description="Your public Last.fm profile name. Reads the public Last.fm RSS feed " +
+                "at lfm.xiffy.nl; no API key is needed.",
                 persistent=True,
             ),
             "playing_text": StringField(
-                label="Text when playing",
+                label="Note text when a track is found",
                 default="Listening to {title} — {artist}",
-                description="Placeholders: {title}, {artist}, {album}.",
+                description="Placeholders: {title}, {artist}, {album}. Uses your latest Last.fm track.",
                 persistent=True,
             ),
             "attach_music": BoolField(
-                label="Attach the song",
+                label="Attach matching song",
                 default=True,
-                description="Try to attach the matching song from Instagram music search.",
+                description="Search Instagram music by title and artist and attach the closest match.",
                 persistent=True,
             ),
             "style": StylePickerField(
                 label="Theme",
                 options=STYLE_OPTIONS,
                 default="default",
-                description="Color style for text and idle notes.",
+                description="Color style for track and themed idle notes.",
                 persistent=True,
             ),
             "idle_mode": DropdownField(
-                label="When nothing is playing",
+                label="When no track is found",
                 options=IDLE_MODES,
                 default="Text",
-                description="What to show when Last.fm has no now-playing track.",
+                description="Fallback when the Last.fm feed returns no tracks. Theme modes apply your theme.",
                 persistent=True,
             ),
             "idle_text": StringField(
                 label="Idle text",
                 default="Not listening right now",
-                description="Text used for idle notes.",
+                description="Used by the Text and Text + theme idle modes.",
                 persistent=True,
             ),
             "idle_gif": GifPickerField(
                 label="Idle GIF",
-                description="Shown when the idle mode includes GIF.",
+                description="Only used by the GIF and GIF + theme idle modes when no track is found.",
             ),
             "visibility": DropdownField(
                 label="Share with",
@@ -186,51 +189,54 @@ def _visibility(options: Dict[str, Any]) -> str:
     return normalized
 
 
-def _lastfm_url(api_key: str, username: str) -> str:
-    query = urllib.parse.urlencode(
-        {
-            "method": "user.getrecenttracks",
-            "user": username,
-            "api_key": api_key,
-            "format": "json",
-            "limit": "1",
+def _lastfm_feed_url(username: str) -> str:
+    if not USERNAME_PATTERN.match(username):
+        raise ValueError("Enter a valid Last.fm username (letters, numbers, _, - or .).")
+    return LASTFM_FEED_BASE + urllib.parse.quote(username, safe="")
+
+
+def _local_name(tag: Any) -> str:
+    text = str(tag)
+    return text.rsplit("}", 1)[-1] if "}" in text else text
+
+
+def _extract_track(xml_text: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(xml_text, str) or not xml_text.strip():
+        raise ValueError("Last.fm feed was empty. Check the username and try again.")
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception:
+        raise ValueError("Last.fm feed was not readable. Try again later.")
+    if _local_name(root.tag) == "error":
+        raise ValueError("Last.fm feed rejected the request.")
+    for item in root.iter():
+        if _local_name(item.tag) != "item":
+            continue
+        fields: Dict[str, str] = {}
+        for child in list(item):
+            name = _local_name(child.tag)
+            if name in ("title", "artist", "track", "album"):
+                value = "".join(child.itertext()).strip()
+                if value and name not in fields:
+                    fields[name] = value
+        title = fields.get("track", "").strip()
+        artist = fields.get("artist", "").strip()
+        if (not title or not artist) and fields.get("title"):
+            parts = fields["title"].split(" - ", 1)
+            if len(parts) == 2:
+                artist = artist or parts[0].strip()
+                title = title or parts[1].strip()
+            else:
+                title = title or fields["title"].strip()
+        if not title:
+            continue
+        return {
+            "title": title,
+            "artist": artist,
+            "album": fields.get("album", "").strip(),
+            "now_playing": True,
         }
-    )
-    return "https://ws.audioscrobbler.com/2.0/?" + query
-
-
-def _extract_track(payload: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("error"):
-        raise ValueError("Last.fm rejected the request. Check the API key and username.")
-    recent = payload.get("recenttracks")
-    if not isinstance(recent, dict):
-        return None
-    tracks = recent.get("track")
-    if isinstance(tracks, dict):
-        tracks = [tracks]
-    if not isinstance(tracks, list) or not tracks:
-        return None
-    track = tracks[0]
-    if not isinstance(track, dict):
-        return None
-    artist_data = track.get("artist")
-    artist = artist_data.get("#text") if isinstance(artist_data, dict) else artist_data
-    album_data = track.get("album")
-    album = album_data.get("#text") if isinstance(album_data, dict) else album_data
-    attr = track.get("@attr") if isinstance(track.get("@attr"), dict) else {}
-    title = track.get("name")
-    if not isinstance(title, str) or not title.strip():
-        return None
-    if not isinstance(artist, str):
-        artist = ""
-    return {
-        "title": title.strip(),
-        "artist": artist.strip(),
-        "album": album.strip() if isinstance(album, str) else "",
-        "now_playing": str(attr.get("nowplaying", "")).lower() == "true",
-    }
+    return None
 
 
 def _format_text(template: str, track: Dict[str, str]) -> str:
@@ -248,10 +254,7 @@ def run(
     options = options or {}
     logger = PluginLogger(sdk, log)
     try:
-        api_key = str(options.get("api_key") or "").strip()
         username = str(options.get("username") or "").strip()
-        if not api_key:
-            raise ValueError("Add your Last.fm API key first.")
         if not username:
             raise ValueError("Add your Last.fm username first.")
         style = _style_payload(options)
@@ -259,30 +262,36 @@ def run(
         comments_enabled = bool(options.get("comments_enabled", True))
 
         logger("Checking Last.fm…")
-        net_response = sdk.net.get_json(_lastfm_url(api_key, username))
+        net_response = sdk.net.get_text(_lastfm_feed_url(username))
         if not isinstance(net_response, dict) or net_response.get("status") != "SUCCESS":
             error = None
             if isinstance(net_response, dict):
                 error = net_response.get("error_message")
             raise ValueError(str(error or "Could not reach Last.fm."))
         data = net_response.get("data") if isinstance(net_response.get("data"), dict) else {}
-        track = _extract_track(data.get("json"))
+        track = _extract_track(data.get("text"))
+        if track is not None and not track.get("artist"):
+            raise ValueError("Last.fm feed returned a track without an artist.")
 
         music: Optional[Dict[str, Any]] = None
         gif: Optional[Dict[str, Any]] = None
-        if track is not None and track["now_playing"]:
+        if track is not None:
             template = str(options.get("playing_text") or "Listening to {title} — {artist}")
             text = _format_text(template, track)
             if not text:
-                raise ValueError("Add text for when a song is playing.")
+                raise ValueError("Add text for when a track is found.")
             if bool(options.get("attach_music", True)):
                 logger("Looking for the song on Instagram…")
                 music_response = sdk.notes.find_music(
-                    query="{} {}".format(track["title"], track["artist"]).strip()
+                    title=track["title"],
+                    artist=track["artist"],
+                    album=track.get("album") or None,
                 )
                 if isinstance(music_response, dict) and music_response.get("status") == "SUCCESS":
                     data = music_response.get("data") if isinstance(music_response.get("data"), dict) else {}
                     music = _clean_music(data.get("music"))
+                else:
+                    logger("Could not find an exact music match; using text.")
             color: Any = "music" if music is not None else (style if style is not None else "default")
         else:
             mode = str(options.get("idle_mode") or "Text").strip()
@@ -328,7 +337,7 @@ def run(
             "message": "Note updated.",
             "has_music": music is not None,
             "has_gif": gif is not None,
-            "playing": bool(track is not None and track["now_playing"]),
+            "playing": track is not None,
         }
     except Exception as exc:
         message = str(exc) or exc.__class__.__name__

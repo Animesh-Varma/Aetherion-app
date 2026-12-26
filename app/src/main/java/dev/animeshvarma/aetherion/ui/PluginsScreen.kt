@@ -387,6 +387,23 @@ private fun PluginInstalledCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Box(
+                        modifier = Modifier.size(42.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = plugin.title.firstOrNull()?.uppercase() ?: "?",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -451,7 +468,7 @@ private fun PluginInstalledCard(
                             text = plugin.description,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -570,11 +587,15 @@ private fun PluginConsentDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ConsentLine("Title", plugin.title)
-                ConsentLine("Version", if (plugin.isUnofficial) "Unverified" else plugin.version)
+                Text(
+                    text = "Plugin details",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
                 ConsentLine("Publisher", if (plugin.isUnofficial) "Unverified" else plugin.publisher)
+                ConsentLine("Version", if (plugin.isUnofficial) "Unverified" else plugin.version)
                 ConsentLine(
                     "Source",
                     when {
@@ -584,7 +605,18 @@ private fun PluginConsentDialog(
                     }
                 )
                 ConsentLine("Bundle SHA-256", plugin.hash.ifBlank { "Not available" })
-                ConsentLine("Permissions", permissionSummary(plugin.permissions))
+
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Permissions requested",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    permissionItems(plugin.permissions).forEach { line ->
+                        PermissionBullet(line)
+                    }
+                }
                 if (pending.permissionsExpanded) {
                     Text(
                         text = "This update asks for additional permissions.",
@@ -594,7 +626,7 @@ private fun PluginConsentDialog(
                 }
                 Text(
                     text = if (plugin.permissions.backgroundWork) {
-                        "Requests background work: this plugin may run or act while Aetherion is in the background."
+                        "Background work requested: this plugin may run or act while Aetherion is in the background."
                     } else {
                         "Foreground only: this plugin cannot run or act while Aetherion is in the background."
                     },
@@ -677,23 +709,51 @@ private fun ConsentLine(label: String, value: String) {
     }
 }
 
-private fun permissionSummary(permissions: PluginPermissions): String {
-    val parts = mutableListOf<String>()
-    if (permissions.actions.isNotEmpty()) parts += "Actions: ${permissions.actions.joinToString(", ")}"
+private fun permissionItems(permissions: PluginPermissions): List<String> {
+    val items = mutableListOf<String>()
+    for (action in permissions.actions) {
+        items += when (action.lowercase()) {
+            "notes.read" -> "Read your Notes"
+            "notes.create" -> "Create or replace your Note"
+            "notes.delete" -> "Delete your Note"
+            "profile.read" -> "View profiles you can open"
+            else -> "Action: $action"
+        }
+    }
     if (permissions.networkDomains.isNotEmpty()) {
-        parts += "Network: ${permissions.networkDomains.joinToString(", ")}"
+        items += "Connect to ${permissions.networkDomains.joinToString(", ")}"
     }
-    if (permissions.storage) parts += "Storage: plugin settings"
+    if (permissions.storage) items += "Save plugin settings on this device"
     if (permissions.secrets.isNotEmpty()) {
-        parts += "Secrets: ${permissions.secrets.joinToString(", ")}"
+        items += "Store secret values: ${permissions.secrets.joinToString(", ")}"
     }
-    parts += if (permissions.backgroundWork) {
-        "Background work: allowed"
+    items += if (permissions.backgroundWork) {
+        "Run in the background"
     } else {
-        "Background work: foreground only"
+        "Run only while Aetherion is open"
     }
-    if (parts.size == 1) parts.add(0, "No host scopes declared")
-    return parts.joinToString(" · ")
+    if (items.isEmpty()) items += "No host permissions requested"
+    return items
+}
+
+@Composable
+private fun PermissionBullet(text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = "•",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(12.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable

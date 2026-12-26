@@ -26,7 +26,6 @@ class BundledPluginManifestTest {
         for (plugin in manifest.plugins) {
             assertTrue("built-in source", plugin.source == "built-in")
             assertFalse("built-ins are not hub-reviewed", plugin.hubReviewed)
-            assertFalse("built-ins are foreground-only", plugin.permissions.backgroundWork)
             assertEquals("Animesh Varma", plugin.publisher)
             assertEquals(plugin.module, "plugins.${plugin.id}")
             val file = File("src/main/python/plugins/${plugin.id}.py")
@@ -40,11 +39,12 @@ class BundledPluginManifestTest {
         val euterpe = manifest().plugins.first { it.id == "euterpe" }
         assertEquals("Euterpe", euterpe.title)
         assertTrue(euterpe.description.contains("Last.fm"))
+        assertEquals("1.1.0", euterpe.version)
         assertEquals(listOf("notes.read", "notes.create"), euterpe.permissions.actions)
-        assertEquals(listOf("ws.audioscrobbler.com"), euterpe.permissions.networkDomains)
-        assertFalse("Euterpe is foreground-only", euterpe.permissions.backgroundWork)
+        assertEquals(listOf("lfm.xiffy.nl"), euterpe.permissions.networkDomains)
+        assertTrue("Euterpe requests background work", euterpe.permissions.backgroundWork)
         assertTrue(euterpe.permissions.storage)
-        assertEquals(listOf("api_key"), euterpe.permissions.secrets)
+        assertTrue("Euterpe is username-only", euterpe.permissions.secrets.isEmpty())
     }
 
     @Test
@@ -56,5 +56,7 @@ class BundledPluginManifestTest {
         assertTrue(plugins.getValue("profile_viewer").permissions.secrets.isEmpty())
         assertTrue(plugins.getValue("set_note").permissions.networkDomains.isEmpty())
         assertTrue(plugins.getValue("set_note").permissions.secrets.isEmpty())
+        assertFalse(plugins.getValue("profile_viewer").permissions.backgroundWork)
+        assertFalse(plugins.getValue("set_note").permissions.backgroundWork)
     }
 }

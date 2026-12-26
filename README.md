@@ -73,7 +73,9 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     unchanged; brand-new Hub installs always require consent and any update that expands
     permissions re-prompts. Unofficial/custom plugins never offer that opt-out.
   - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
-    `profile.read`) and exact HTTPS network domains (`net.get_json`). `background_work` is an
+    `profile.read`) and exact HTTPS network domains (`net.get_json`, `net.get_text`).
+    `net.get_text` reads capped plain-text/XML responses (used for the public Last.fm RSS feed).
+    `background_work` is an
     explicit boolean scope (default `false`): without it, plugin runs and host actions are
     blocked whenever Aetherion is not in the foreground. `background_work: true` is shown in
     the consent sheet as a background-work request. No background scheduler/daemon exists in
@@ -87,20 +89,22 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     snapshot, not live self-reported scopes. Dynamic/non-literal `PLUGIN_PERMISSIONS` is
     rejected.
   - Disabling a plugin revokes its consent/grant and removes its stored secrets; deleting it
-    also clears its saved settings (built-ins can be hidden/restored as above). Last.fm API
-    keys use encrypted storage backed by Android Keystore
-    (AES-GCM), excluded from backup; declared secret fields are masked. Obvious credential
-    field names that are not declared as secrets are masked and never persisted in plain
-    preferences.
+    also clears its saved settings (built-ins can be hidden/restored as above). Declared plugin
+    secrets use encrypted storage backed by Android Keystore (AES-GCM), excluded from backup,
+    and are pruned when a manifest stops declaring them; declared secret fields are masked.
+    Obvious credential field names that are not declared as secrets are masked and never
+    persisted in plain preferences.
   - Deleting a built-in plugin hides it until **Restore hidden built-ins** is used or app data
     is cleared; reinstalling over existing data does not restore it.
-- **Euterpe** (`euterpe`): the Last.fm now-playing/recent-tracks Notes plugin named for the
-  Greek Muse of music and lyric poetry. Reads now-playing/recent tracks through an allowlisted
-  external JSON client
-  (`ws.audioscrobbler.com`) and updates a Note using a text template, optional Instagram
-  music attachment, theme, and idle text/GIF/theme fallbacks. Requires the user's Last.fm API
-  key and username; permissions are `notes.read`, `notes.create`,
-  `ws.audioscrobbler.com`, settings storage and the `api_key` secret.
+- **Euterpe** (`euterpe` v1.1.0): the Last.fm Notes plugin named for the Greek Muse of music
+  and lyric poetry. Because Last.fm now requires Pro to create API keys (and for read methods),
+  Euterpe asks only for a Last.fm username and reads the public Last.fm RSS feed at
+  `lfm.xiffy.nl` through `net.get_text`; no API key or secret is stored. It updates a Note
+  using a text template, optional Instagram music attachment matched by title + artist
+  (with album and fuzzy normalization for obscure tracks), theme, and idle text/GIF/theme
+  fallbacks. Permissions are `notes.read`, `notes.create`, `lfm.xiffy.nl`, settings storage
+  and `background_work: true` (it requests background work; no background scheduler exists in
+  this build yet). The idle GIF/mode descriptions explain when each fallback applies.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
@@ -127,9 +131,8 @@ areas include native login/session hydration, Notes variants and cleanup, profil
 music suggestions/search, location search, GIF search, style selection, composer activity
 logging, note create + verified delete, plugin discovery/settings, built-in metadata labels,
 enable consent/re-prompt, custom file import/delete, masked secret fields, and on-device
-encrypted secret storage/removal in the temp package. Last.fm external network behaviour and
-permission enforcement are covered by unit/fake tests and local Python host checks; no real
-Last.fm account/API key was used live.
+encrypted secret storage/removal in the temp package. Music matching and Last.fm RSS parsing
+are covered by unit tests/host checks; no live Last.fm username lookup was performed.
 
 Known limitations:
 
@@ -143,8 +146,10 @@ Known limitations:
   allowlist verification is implemented yet; only the interface, manifest sanity checks and
   bundle hash check are in place for when the Hub/verification method is provided. All
   bundled plugins are labelled **Built-in**, never **Hub reviewed**.
-- Last.fm external access needs a real API key for live testing; only a narrow HTTPS
-  allowlist (`ws.audioscrobbler.com`) is reachable through the host network action.
+- Euterpe's username-only source depends on the community public Last.fm RSS feed
+  (`lfm.xiffy.nl`), which may change or go offline; Last.fm's official API now requires Pro
+  for new keys/read methods. Network allowlists in this build are narrow
+  (`ws.audioscrobbler.com` for JSON, `lfm.xiffy.nl` for text/XML).
 - No background daemon, scheduled automation, multi-account switching, or broad device coverage.
 - Debug-only 64-bit APK (arm64-v8a + x86_64); release signing/ABI packaging pending.
 - Protocol behaviour can change; no claim of avoiding platform enforcement or account risk.
@@ -214,14 +219,16 @@ Cronet. Signing/packaging for release remains pending.
 ## Security and privacy
 
 - Session cookies, device keys, and plugin settings are kept in app-private storage and excluded
-  from backup/data extraction where applicable. Plugin secrets (such as Euterpe's Last.fm API
-  key) are encrypted with an Android Keystore AES-GCM key in a separate prefs file and removed
-  when the plugin is disabled or uninstalled; they are never logged.
+  from backup/data extraction where applicable. Any plugin-declared secrets are encrypted with
+  an Android Keystore AES-GCM key in a separate prefs file, pruned when a manifest stops
+  declaring them, and removed when the plugin is disabled or uninstalled; they are never logged.
+  Euterpe no longer needs a secret field (username-only public RSS feed).
 - Network logs redact usernames in profile lookup paths, IDs, tokens, cookies and long secrets;
   plugin activity is sanitized. Plugin-visible field values are never written to Activity.
 - External plugin JSON requests are restricted to HTTPS hosts declared in the plugin's
-  authoritative scopes (allowlist `ws.audioscrobbler.com` in this build), with response-size
-  limits, no redirects, no credentials in URL, and no logging of URLs/query keys/bodies.
+  authoritative scopes (allowlists `ws.audioscrobbler.com`/`lfm.xiffy.nl` in this build), with
+  response-size limits, no redirects, no credentials in URL, and no logging of URLs/query
+  keys/bodies.
 - Plugins run in-process and are not sandboxed; review custom plugin files before importing.
 
 ## License and third-party components

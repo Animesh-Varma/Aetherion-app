@@ -318,11 +318,38 @@ fun PluginSettingsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    item(key = "plugin_description") {
+                    item(key = "plugin_overview") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = plugin.description.ifBlank { schema.description },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PluginBehaviorBadge(plugin)
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "settings_header") {
                         Text(
-                            text = plugin.description.ifBlank { schema.description },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     }
 
@@ -410,9 +437,10 @@ fun PluginSettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Activity log",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Activity",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             if (state.logs.isNotEmpty()) {
                                 TextButton(
@@ -504,14 +532,19 @@ private fun PluginField(
     onAddGif: () -> Unit
 ) {
     val displayValue = (value as? JsonPrimitive)?.takeIf { it !is JsonNull }
-    Column(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
                 contentDescription =
                     "plugin-field:$fieldKey:type=${field.type}:persistent=${field.persistent}"
             },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+    Column(
+        modifier = Modifier.padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         when (field.type.lowercase()) {
             "string" -> {
@@ -567,6 +600,7 @@ private fun PluginField(
                             )
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
                     Switch(
                         checked = displayValue?.booleanOrNull ?: false,
                         onCheckedChange = { checked -> onChange(JsonPrimitive(checked)) },
@@ -750,6 +784,7 @@ private fun PluginField(
                 )
             }
         }
+    }
     }
 }
 
@@ -1412,6 +1447,31 @@ private fun PluginHeaderBadge(plugin: PluginDescriptor) {
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.semantics { contentDescription = description }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+
+@Composable
+private fun PluginBehaviorBadge(plugin: PluginDescriptor) {
+    val background = plugin.permissions.backgroundWork
+    val label = if (background) "Background work allowed" else "Foreground only"
+    val description = if (background) {
+        "plugin-behavior:${plugin.id}: background work requested; may run or act while Aetherion is in the background"
+    } else {
+        "plugin-behavior:${plugin.id}: foreground only; cannot run or act while Aetherion is in the background"
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.semantics { contentDescription = description }
     ) {
         Text(

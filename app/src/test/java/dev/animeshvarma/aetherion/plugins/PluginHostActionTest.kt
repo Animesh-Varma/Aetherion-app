@@ -5,6 +5,7 @@ import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalJsonHttpResponse
 import dev.animeshvarma.aetherion.network.ExternalJsonTransport
+import dev.animeshvarma.aetherion.network.ExternalTextClient
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
@@ -163,6 +164,40 @@ class PluginHostActionTest {
         val blocked = dispatcher.handle(
             request("net.get_json", mapOf("url" to "https://example.com/steal")),
             permissions = ALL_TEST_PERMISSIONS
+        )
+        assertEquals("FAILED", blocked.getValue("status").jsonPrimitive.content)
+        assertEquals(1, urls.size)
+    }
+
+    @Test
+    fun netGetTextUsesAllowlistedTextClientWithoutLoggingUrl() = runBlocking {
+        val urls = mutableListOf<String>()
+        val transport = object : ExternalJsonTransport {
+            override suspend fun get(url: String): ExternalJsonHttpResponse {
+                urls += url
+                return ExternalJsonHttpResponse(200, "<rss><channel/></rss>")
+            }
+        }
+        val logs = mutableListOf<String>()
+        val dispatcher = PluginActionDispatcher(
+            handler = NotesActionHandler(notesClient()),
+            externalTextClient = ExternalTextClient(transport),
+            logSink = { logs += it },
+            foregroundState = AppForegroundState(initial = true)
+        )
+        val textPermissions = PluginPermissions(networkDomains = listOf("lfm.xiffy.nl"))
+        val response = dispatcher.handle(
+            request("net.get_text", mapOf("url" to "https://lfm.xiffy.nl/synthetic_user")),
+            permissions = textPermissions
+        )
+        assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
+        assertEquals("<rss><channel/></rss>", response.getValue("data").jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals(1, urls.size)
+        assertTrue(logs.isEmpty())
+
+        val blocked = dispatcher.handle(
+            request("net.get_text", mapOf("url" to "https://example.com/steal")),
+            permissions = textPermissions
         )
         assertEquals("FAILED", blocked.getValue("status").jsonPrimitive.content)
         assertEquals(1, urls.size)

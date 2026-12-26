@@ -10,6 +10,7 @@ import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ComposerActivity
 import dev.animeshvarma.aetherion.network.ComposerActivityApi
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
+import dev.animeshvarma.aetherion.network.ExternalTextClient
 import dev.animeshvarma.aetherion.network.InstagramApiClient
 import dev.animeshvarma.aetherion.network.InstagramComposerActivityApi
 import dev.animeshvarma.aetherion.network.OkHttpExternalJsonTransport
@@ -95,6 +96,11 @@ object PluginsModule {
 
     @Provides
     @Singleton
+    fun provideExternalTextClient(): ExternalTextClient =
+        ExternalTextClient(OkHttpExternalJsonTransport())
+
+    @Provides
+    @Singleton
     fun provideNotesPickerClient(
         apiClient: InstagramApiClient,
         deviceFingerprint: DeviceFingerprint
@@ -145,6 +151,7 @@ object PluginsModule {
         notesClient: NotesClient,
         notesPickerClient: NotesPickerClient,
         externalJsonClient: ExternalJsonClient,
+        externalTextClient: ExternalTextClient,
         profileViewClient: ProfileViewClient,
         preWriteActivity: PreWriteActivity,
         appForegroundState: AppForegroundState
@@ -159,6 +166,7 @@ object PluginsModule {
             preWriteActivity = preWriteActivity,
             notesPickerClient = notesPickerClient,
             externalJsonClient = externalJsonClient,
+            externalTextClient = externalTextClient,
             foregroundState = appForegroundState
         )
     }

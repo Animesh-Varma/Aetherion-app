@@ -147,12 +147,32 @@ class NotesModule(BaseModule):
             scope=normalized_scope,
         )
 
-    def find_music(self, query: str):
-        """Find a matching Instagram music track for a song query (READ)."""
+    def find_music(
+        self,
+        query: str = "",
+        title: Optional[str] = None,
+        artist: Optional[str] = None,
+        album: Optional[str] = None,
+    ):
+        """Find a matching Instagram music track (READ).
+
+        Pass ``title``/``artist`` (optionally ``album``) to let the host trial multiple
+        queries and rank candidates for obscure or punctuation-heavy songs; plain ``query``
+        keeps the legacy first-result behavior.
+        """
+        payload = {}
+        if query:
+            payload["query"] = query
+        if title:
+            payload["title"] = title
+        if artist:
+            payload["artist"] = artist
+        if album:
+            payload["album"] = album
         return self._sdk.execute_action(
             action="notes.find_music",
             action_type="READ",
-            query=query,
+            **payload,
         )
 
     def delete(

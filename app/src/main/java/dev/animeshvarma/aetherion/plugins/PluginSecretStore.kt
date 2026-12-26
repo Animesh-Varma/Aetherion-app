@@ -100,6 +100,16 @@ class PluginSecretStore(
     @Synchronized
     fun keys(pluginId: String): Set<String> = readMap(pluginId).keys
 
+    /** Remove secrets that are no longer declared by the authoritative plugin manifest. */
+    @Synchronized
+    fun retainOnly(pluginId: String, allowed: Set<String>) {
+        val map = readMap(pluginId)
+        val stale = map.keys.filter { it !in allowed }
+        if (stale.isEmpty()) return
+        val kept = map.filterKeys { it in allowed }
+        writeMap(pluginId, kept)
+    }
+
     private fun readMap(pluginId: String): Map<String, String> {
         val encoded = store.getString(storageKey(pluginId)) ?: return emptyMap()
         val decoded = cipher.decrypt(encoded) ?: return emptyMap()
