@@ -31,7 +31,7 @@ any binary redistribution and preserve upstream notices.
 
 ## Compression
 
-- `com.github.luben:zstd-jni:1.5.7-10` — BSD-2-Clause (zstd-jni) and BSD-3-Clause (Zstandard)
+- `com.github.luben:zstd-jni:1.5.7-11` — BSD-2-Clause (zstd-jni) and BSD-3-Clause (Zstandard)
   — https://github.com/luben/zstd-jni — Copyright (c) Luben Karavelov and Meta Platforms,
   Inc. / contributors.
 - `io.airlift:aircompressor:2.0.3` (test scope only) — Apache License 2.0 — Copyright

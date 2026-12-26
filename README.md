@@ -113,6 +113,9 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
   vary order/subset and delays, and useful read-only warm-up steps are jittered/ordered
   differently across sessions. Profile/logs/plugins navigation preserves drafts and uses
   system Back.
+- **Android 17 / 16 KB page compatibility**: its debug APK uses `zstd-jni` 1.5.7-11 with
+  16 KB-aligned LOAD segments (no misaligned RELRO end), avoiding the Android 17
+  "16 KB compatible / RELRO alignment" launch warning seen with 1.5.7-10 on Pixel 9.
 - **Tests:** see current suite count in the build output; run `./gradlew testDebugUnitTest`.
 
 ## Verified live vs limitations
