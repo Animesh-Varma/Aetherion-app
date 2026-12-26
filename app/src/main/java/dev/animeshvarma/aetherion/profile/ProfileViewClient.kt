@@ -108,7 +108,9 @@ class ProfileViewClient(
         }
 
         var detail = user
-        if (detail.biography.isNullOrBlank() && detail.bio_links.isNullOrEmpty()) {
+        if (detail.is_private == true ||
+            (detail.biography.isNullOrBlank() && detail.bio_links.isNullOrEmpty())
+        ) {
             val infoResponse = try {
                 transport.userInfo(userId)
             } catch (e: CancellationException) {

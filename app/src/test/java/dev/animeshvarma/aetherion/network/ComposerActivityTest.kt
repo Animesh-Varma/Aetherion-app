@@ -1,15 +1,17 @@
 package dev.animeshvarma.aetherion.network
 
+import dev.animeshvarma.aetherion.notes.NotesApi
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesErrorMapper
-import dev.animeshvarma.aetherion.notes.NotesApi
 import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
 import dev.animeshvarma.aetherion.notes.NotesGraphQlTransport
 import dev.animeshvarma.aetherion.notes.NotesOutcome
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class ComposerActivityTest {
 
@@ -33,40 +35,46 @@ class ComposerActivityTest {
         override suspend fun audioSearchFilters(): NotesOutcome<Boolean> = call("filters")
     }
 
+    private val stepForCall = mapOf(
+        "listening" to "Checked listening activity",
+        "spotify" to "Checked linked music account",
+        "music_shelf" to "Loaded music shelf",
+        "madrid" to "Refreshed composer details",
+        "profile" to "Refreshed profile details",
+        "filters" to "Loaded music filters"
+    )
+
     @Test
-    fun composerActivityRunsCapturedOrderAndLogsEveryStep() = runBlocking {
-        val api = FakeComposerApi()
-        val logs = mutableListOf<String>()
-        val delays = mutableListOf<Long>()
-        val activity = ComposerActivity(
-            api = api,
-            delayMillis = { delays += it },
-            jitterMillis = { 150L },
-            diagnosticLog = {}
-        )
-        activity.run { logs += it }
-        assertEquals(
-            listOf("listening", "spotify", "music_shelf", "madrid", "profile", "filters"),
-            api.calls
-        )
-        assertEquals(
-            listOf(
-                "Checked listening activity",
-                "Checked linked music account",
-                "Loaded music shelf",
-                "Refreshed composer details",
-                "Refreshed profile details",
-                "Loaded music filters",
-                "Composer ready."
-            ),
-            logs
-        )
-        assertEquals(6, delays.size)
-        assertTrue(delays.all { it == 150L })
+    fun composerActivityVariesOptionalStepsButAlwaysRunsCapturedCore() = runBlocking {
+        val orders = mutableSetOf<List<String>>()
+        for (seed in 0..12) {
+            val api = FakeComposerApi()
+            val logs = mutableListOf<String>()
+            val delays = mutableListOf<Long>()
+            val activity = ComposerActivity(
+                api = api,
+                delayMillis = { delays += it },
+                jitterMillis = { 250L },
+                random = Random(seed),
+                diagnosticLog = {}
+            )
+            activity.run { logs += it }
+            assertEquals(listOf("listening", "spotify", "music_shelf"), api.calls.take(3))
+            assertTrue(api.calls.size in 4..6)
+            assertEquals(api.calls.size, delays.size)
+            assertTrue(delays.all { it == 250L })
+            assertEquals("Composer ready.", logs.last())
+            assertEquals(
+                api.calls.map { stepForCall.getValue(it) } + "Composer ready.",
+                logs
+            )
+            orders += api.calls
+        }
+        assertTrue("composer activity should vary across runs", orders.size > 1)
     }
 
     @Test
-    fun composerActivityIsBestEffortAndMarksUnavailableSteps() = runBlocking {
+    fun composerActivityMarksFailedStepsUnavailableAndContinues() = runBlocking {
         val api = FakeComposerApi(
             outcomes = mapOf("listening" to NotesOutcome.Failure(NotesErrorMapper.rateLimited())),
             failing = setOf("spotify")
@@ -76,16 +84,17 @@ class ComposerActivityTest {
         val activity = ComposerActivity(
             api = api,
             delayMillis = { delays += it },
-            jitterMillis = { 150L },
+            jitterMillis = { 300L },
+            random = Random(0),
             diagnosticLog = {}
         )
         activity.run { logs += it }
-        assertEquals(6, api.calls.size)
-        assertEquals("Checked listening activity (unavailable)", logs[0])
-        assertEquals("Checked linked music account (unavailable)", logs[1])
-        assertEquals("Loaded music shelf", logs[2])
+        assertTrue(logs[0].endsWith("(unavailable)"))
+        assertTrue(logs[1].endsWith("(unavailable)"))
+        assertFalse(logs[2].endsWith("(unavailable)"))
         assertEquals("Composer ready.", logs.last())
-        assertEquals(4, delays.size)
+        assertEquals("Loaded music shelf", logs[2])
+        assertEquals(api.calls.size - 2, delays.size)
     }
 
     @Test

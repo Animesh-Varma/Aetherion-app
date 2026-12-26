@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ fun ViewedProfileScreen(
     onBack: () -> Unit
 ) {
     var selectedPost by remember { mutableStateOf<ViewedPost?>(null) }
+    BackHandler { onBack() }
 
     Scaffold(
         modifier = Modifier.semantics { contentDescription = "viewed-profile" },
@@ -168,8 +170,8 @@ fun ViewedProfileScreen(
             if (profile.posts.isEmpty()) {
                 item(span = { GridItemSpan(3) }) {
                     Text(
-                        text = if (profile.isPrivate && profile.biography.isBlank()) {
-                            "This account is private."
+                        text = if (profile.isPrivate) {
+                            "This account is private. Only mutual followers can see its posts."
                         } else {
                             "No posts to show."
                         },

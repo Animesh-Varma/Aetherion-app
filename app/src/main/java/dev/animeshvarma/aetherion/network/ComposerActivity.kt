@@ -63,39 +63,53 @@ interface PreWriteActivity {
 class ComposerActivity(
     private val api: ComposerActivityApi,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
-    private val jitterMillis: () -> Long = { Random.nextLong(120L, 381L) },
+    private val jitterMillis: () -> Long = { Random.nextLong(180L, 1150L) },
+    private val random: Random = Random.Default,
     private val diagnosticLog: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("ACTIVITY", message)
     }
 ) : PreWriteActivity {
+    private data class Step(
+        val label: String,
+        val call: suspend () -> NotesOutcome<Boolean>
+    )
+
     override suspend fun run(log: (String) -> Unit) {
-        step(log, "Checked listening activity", api::listeningNow)
-        step(log, "Checked linked music account", api::spotifyAccountLinking)
-        step(log, "Loaded music shelf", api::preloadMusicShelf)
-        step(log, "Refreshed composer details", api::madridViewer)
-        step(log, "Refreshed profile details", api::profileInfo)
-        step(log, "Loaded music filters", api::audioSearchFilters)
+        val core = listOf(
+            Step("Checked listening activity", api::listeningNow),
+            Step("Checked linked music account", api::spotifyAccountLinking),
+            Step("Loaded music shelf", api::preloadMusicShelf)
+        )
+        val optionalPool = listOf(
+            Step("Refreshed composer details", api::madridViewer),
+            Step("Refreshed profile details", api::profileInfo),
+            Step("Loaded music filters", api::audioSearchFilters)
+        )
+        // Captured composer preloads are the core; the remaining captured reads vary by
+        // composer path, so pick a shuffled subset and jitter every delay.
+        val optional = optionalPool
+            .shuffled(random)
+            .take(random.nextInt(1, optionalPool.size + 1))
+        for (step in core + optional) {
+            executeStep(log, step)
+        }
         log("Composer ready.")
     }
 
-    private suspend fun step(
-        log: (String) -> Unit,
-        label: String,
-        call: suspend () -> NotesOutcome<Boolean>
-    ) {
+    private suspend fun executeStep(log: (String) -> Unit, step: Step) {
         val outcome = try {
-            call()
+            step.call()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             null
         }
         val ok = (outcome as? NotesOutcome.Success)?.value == true
-        val line = if (ok) label else "$label (unavailable)"
+        val line = if (ok) step.label else "${step.label} (unavailable)"
         log(line)
         diagnosticLog("activity=$line")
         if (ok) {
-            val wait = jitterMillis().coerceIn(100L, 400L)
+            val wait = jitterMillis().coerceIn(150L, 1400L)
             delayMillis(wait)
         }
     }

@@ -230,6 +230,31 @@ class NormalTrafficWarmUpTest {
     }
 
     @Test
+    fun tailOperationsCanRunInDifferentOrder() = runBlocking {
+        val api = FakeNormalTrafficApi()
+        val runner = testRunner(
+            api = api,
+            delays = mutableListOf(),
+            logs = mutableListOf(),
+            jitter = { 777L },
+            tailOrder = { steps -> steps.reversed() }
+        )
+        runner.run()
+        assertEquals(
+            listOf(
+                "reels_tray",
+                "feed_timeline",
+                "get_latest_reel_media",
+                "news_inbox",
+                "inbox_tray",
+                "pending_requests_preview",
+                "icebreakers"
+            ),
+            api.calls
+        )
+    }
+
+    @Test
     fun stopsOnHttp401And403And429WithoutRetrying() = runBlocking {
         val cases = listOf(
             Triple("feed_timeline", 401, 2),
@@ -339,7 +364,8 @@ class NormalTrafficWarmUpTest {
         api: NormalTrafficApi,
         delays: MutableList<Long>,
         logs: MutableList<String>,
-        jitter: () -> Long
+        jitter: () -> Long,
+        tailOrder: (List<String>) -> List<String> = { it }
     ): NormalTrafficRunner {
         var idCounter = 0
         return NormalTrafficRunner(
@@ -357,6 +383,7 @@ class NormalTrafficWarmUpTest {
             newRequestId = { "id-synthetic-${idCounter++}" },
             jitterMillis = jitter,
             delayMillis = { delays.add(it) },
+            tailOrder = tailOrder,
             log = { logs.add(it) }
         )
     }

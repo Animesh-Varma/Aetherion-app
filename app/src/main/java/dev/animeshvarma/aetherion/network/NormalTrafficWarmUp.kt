@@ -125,8 +125,9 @@ class NormalTrafficRunner(
     private val bloksVersioningId: String = Constants.BLOKS_VERSION,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
-    private val jitterMillis: () -> Long = { Random.nextLong(300L, 1501L) },
+    private val jitterMillis: () -> Long = { Random.nextLong(350L, 1851L) },
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
+    private val tailOrder: (List<String>) -> List<String> = { steps -> steps.shuffled() },
     private val log: (String) -> Unit = { LoggingInterceptor.logSanitizedDiagnostic("WARMUP", it) }
 ) {
 
@@ -185,15 +186,28 @@ class NormalTrafficRunner(
         ) return
         delayBetween()
 
-        if (!runRest("icebreakers") { api.icebreakers() }) return
-        delayBetween()
-
-        if (!runRest("pending_requests_preview") {
-                api.pendingRequestsPreview(NormalTrafficPayloads.PENDING_INBOX_FILTERS)
+        val tail = tailOrder(
+            listOf("icebreakers", "pending_requests_preview", "inbox_tray", "news_inbox")
+        )
+        for ((index, op) in tail.withIndex()) {
+            val ok = when (op) {
+                "icebreakers" -> runRest("icebreakers") { api.icebreakers() }
+                "pending_requests_preview" -> runRest("pending_requests_preview") {
+                    api.pendingRequestsPreview(NormalTrafficPayloads.PENDING_INBOX_FILTERS)
+                }
+                "inbox_tray" -> runInboxTray()
+                "news_inbox" -> runRest("news_inbox") {
+                    api.newsInbox(timezoneOffsetSeconds, timezoneName)
+                }
+                else -> true
             }
-        ) return
-        delayBetween()
+            if (!ok) return
+            if (index < tail.lastIndex) delayBetween()
+        }
+        log("op=warmup ok=true")
+    }
 
+    private suspend fun runInboxTray(): Boolean {
         val inboxResult = try {
             api.inboxTray()
         } catch (e: CancellationException) {
@@ -201,26 +215,22 @@ class NormalTrafficRunner(
         } catch (_: Throwable) {
             null
         }
-        when (inboxResult) {
-            is NotesOutcome.Success -> log("op=inbox_tray ok=true")
+        return when (inboxResult) {
+            is NotesOutcome.Success -> {
+                log("op=inbox_tray ok=true")
+                true
+            }
             is NotesOutcome.Failure -> {
                 log("op=inbox_tray ok=false error=${inboxResult.error.code.wire}")
                 log("op=warmup ok=false stopped_at=inbox_tray error=${inboxResult.error.code.wire}")
-                return
+                false
             }
             null -> {
                 log("op=inbox_tray http=0 ok=false")
                 log("op=warmup ok=false stopped_at=inbox_tray http=0")
-                return
+                false
             }
         }
-        delayBetween()
-
-        if (!runRest("news_inbox") {
-                api.newsInbox(timezoneOffsetSeconds, timezoneName)
-            }
-        ) return
-        log("op=warmup ok=true")
     }
 
     private suspend fun runRest(
@@ -243,7 +253,7 @@ class NormalTrafficRunner(
     }
 
     private suspend fun delayBetween() {
-        val wait = jitterMillis().coerceIn(300L, 1500L)
+        val wait = jitterMillis().coerceIn(350L, 1800L)
         delayMillis(wait)
     }
 }
