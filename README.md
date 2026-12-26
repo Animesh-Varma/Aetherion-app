@@ -67,11 +67,11 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     Unverified), publisher (or Unverified), source, bundle SHA-256, and declared scopes
     (host actions, network domains, storage, secrets), with the in-process Python/no-sandbox
     warning and an unofficial-at-your-own-risk warning for non-Hub plugins.
-  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for this Hub
-    plugin's updates while its scopes stay the same"** checkbox. It only skips repeat consent
-    for that already-consented Hub plugin when its scopes are unchanged; brand-new Hub installs
-    always require consent. Unofficial/custom plugins never offer that opt-out, and any update
-    that expands permissions re-prompts.
+  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for already-consented
+    Hub plugin updates while their scopes stay the same"** checkbox. It is a global preference:
+    once checked, repeat consent is skipped for already-consented Hub plugins whose scopes are
+    unchanged; brand-new Hub installs always require consent and any update that expands
+    permissions re-prompts. Unofficial/custom plugins never offer that opt-out.
   - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
     `profile.read`) and exact HTTPS network domains (`net.get_json`). Per-run write approval
     is separate and still required for notes writes.

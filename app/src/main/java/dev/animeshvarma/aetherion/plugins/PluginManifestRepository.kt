@@ -44,6 +44,9 @@ class PluginManifestRepository(
                     usedIds += hubManifest.id
                     result += hubManifest.toDescriptor(source = "hub", hubReviewed = true)
                 } else {
+                    // Legacy/local compiled .pyc files are not rendered as unofficial: they
+                    // need an authoritative Hub manifest to declare scopes.
+                    if (!isUnofficialSourceFile(pluginFiles.customFilePath(item.module))) continue
                     val moduleId = item.module
                     if (!usedIds.add(moduleId)) continue
                     result += unofficialDescriptor(
@@ -112,6 +115,9 @@ class PluginManifestRepository(
         const val BUNDLED_MANIFEST_ASSET = "plugins_manifest.json"
         private val PLUGIN_ID_PATTERN = Regex("^[A-Za-z0-9_.-]{1,64}$")
         private val MODULE_PATTERN = Regex("^(plugins|custom)\\.[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+        internal fun isUnofficialSourceFile(file: java.io.File?): Boolean =
+            file != null && file.extension.equals("py", ignoreCase = true)
 
         fun validManifest(manifest: PluginManifest): Boolean {
             if (!PLUGIN_ID_PATTERN.matches(manifest.id)) return false

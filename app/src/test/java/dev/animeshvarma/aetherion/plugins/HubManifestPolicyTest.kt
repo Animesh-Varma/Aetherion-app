@@ -26,6 +26,17 @@ class HubManifestPolicyTest {
     )
 
     @Test
+    fun onlyPythonSourcesCanRenderAsUnofficialCustomPlugins() {
+        org.junit.Assert.assertTrue(
+            PluginManifestRepository.isUnofficialSourceFile(java.io.File("custom_plugins/legacy.py"))
+        )
+        org.junit.Assert.assertFalse(
+            PluginManifestRepository.isUnofficialSourceFile(java.io.File("custom_plugins/legacy.pyc"))
+        )
+        org.junit.Assert.assertFalse(PluginManifestRepository.isUnofficialSourceFile(null))
+    }
+
+    @Test
     fun authoritativeHubManifestRequiresSourceReviewedHashModuleAndUniqueId() {
         val reserved = setOf("euterpe", "profile_viewer", "set_note")
         assertTrue(

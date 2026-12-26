@@ -622,8 +622,8 @@ private fun PluginConsentDialog(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Don't show this again for this Hub plugin's updates " +
-                                "while its scopes stay the same (new Hub installs still ask)",
+                            text = "Don't show this again for already-consented Hub plugin " +
+                                "updates while their scopes stay the same (new Hub installs still ask)",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
                         )
