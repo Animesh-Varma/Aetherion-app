@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ScriptJsonTest {
+class PluginJsonTest {
 
     private fun schemaRaw(): String =
         checkNotNull(javaClass.getResourceAsStream("/notes_test_schema.json"))
@@ -18,7 +18,7 @@ class ScriptJsonTest {
 
     @Test
     fun parsesRealNotesTestSchemaFromPython() {
-        val schema = ScriptJson.parseUiSchema(schemaRaw())
+        val schema = PluginJson.parseUiSchema(schemaRaw())
         assertEquals("Notes test", schema.title)
         assertEquals(27, schema.settings.size)
 
@@ -59,16 +59,16 @@ class ScriptJsonTest {
               }
             }
         """.trimIndent()
-        val normalized = ScriptJson.parseUiSchema(raw)
+        val normalized = PluginJson.parseUiSchema(raw)
         assertFalse(normalized.settings.getValue("music").persistent)
-        val plain = ScriptJson.parseUiSchema(raw.replace("\"music_picker\"", "\"string\""))
+        val plain = PluginJson.parseUiSchema(raw.replace("\"music_picker\"", "\"string\""))
         assertTrue(plain.settings.getValue("music").persistent)
     }
 
     @Test
     fun optionsPayloadStartsFromDefaultsAndPersistsOnlyPersistentFields() {
-        val schema = ScriptJson.parseUiSchema(schemaRaw())
-        val options = ScriptJson.optionsPayload(
+        val schema = PluginJson.parseUiSchema(schemaRaw())
+        val options = PluginJson.optionsPayload(
             schema = schema,
             persistedValues = mapOf(
                 "mode" to JsonPrimitive("create"),
@@ -97,7 +97,7 @@ class ScriptJsonTest {
               "payload": {"text": "hello", "color": {"text_color_hex": "#112233"}}
             }
         """.trimIndent()
-        val request = ScriptJson.parseRequest(raw)
+        val request = PluginJson.parseRequest(raw)
         assertEquals("req-1", request.requestId)
         assertEquals("notes.create", request.action)
         assertEquals("WRITE", request.actionType)
@@ -109,18 +109,102 @@ class ScriptJsonTest {
                 .jsonPrimitive.content
         )
 
-        val response = ScriptJson.successResponse(
+        val response = PluginJson.successResponse(
             request.requestId,
             JsonObject(mapOf("mocked" to JsonPrimitive(true)))
         )
         assertEquals("req-1", response.getValue("request_id").jsonPrimitive.content)
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
 
-        val failed = ScriptJson.failedResponse(
+        val failed = PluginJson.failedResponse(
             "req-2",
             "Bearer IGT:2:syntheticSecretToken1234567890"
         )
         assertEquals("FAILED", failed.getValue("status").jsonPrimitive.content)
         assertFalse(failed.getValue("error_message").jsonPrimitive.content.contains("syntheticSecretToken"))
     }
+    @Test
+    fun parsesPluginMetadataAndRejectsUnsafeEntries() {
+        val raw = """
+            [
+              {
+                "module": "plugins.set_note",
+                "id": "set_note",
+                "title": "  Set Note  ",
+                "description": "Share a note.",
+                "version": "1.0.0",
+                "action_label": "Share note",
+                "confirm_run": true,
+                "confirm_title": "Share this note?",
+                "confirm_message": "Replaces the note."
+              },
+              {
+                "module": "scripts.bad_prefix",
+                "id": "bad_prefix",
+                "title": "Bad",
+                "version": "1.0.0"
+              },
+              {
+                "module": "plugins.set_note",
+                "id": "set_note",
+                "title": "Duplicate",
+                "version": "9.9.9"
+              },
+              {
+                "module": "plugins.bad id",
+                "id": "bad_id",
+                "title": "Bad id",
+                "version": "1.0.0"
+              },
+              {
+                "module": "plugins.missing_title",
+                "id": "missing_title",
+                "title": "   ",
+                "version": "1.0.0"
+              },
+              {
+                "module": "plugins.profile_viewer",
+                "id": "profile_viewer",
+                "title": "Profile Viewer",
+                "description": "Open profiles.",
+                "version": "1.0.0"
+              }
+            ]
+        """.trimIndent()
+        val parsed = PluginJson.parsePlugins(raw)
+        assertEquals(listOf("set_note", "profile_viewer"), parsed.map { it.id })
+        val setNote = parsed.first()
+        assertEquals("plugins.set_note", setNote.module)
+        assertEquals("Set Note", setNote.title)
+        assertEquals("1.0.0", setNote.version)
+        assertEquals("Share note", setNote.actionLabel)
+        assertTrue(setNote.confirmRun)
+        assertEquals("profile_viewer", parsed[1].id)
+        assertEquals("Run", parsed[1].actionLabel)
+        assertFalse(parsed[1].confirmRun)
+        assertTrue(PluginJson.parsePlugins("not-json").isEmpty())
+    }
+
+    @Test
+    fun allPickerFieldsAreNormalizedNonPersistent() {
+        val raw = """
+            {
+              "plugin_title": "Pickers",
+              "plugin_description": "All pickers.",
+              "settings": {
+                "music": {"type": "music_picker", "label": "Music", "persistent": true},
+                "location": {"type": "location_picker", "label": "Location", "persistent": true},
+                "gif": {"type": "gif_picker", "label": "GIF", "persistent": true},
+                "style": {"type": "style_picker", "label": "Style", "persistent": true, "styles": [{"id": "default", "label": "Default"}]}
+              }
+            }
+        """.trimIndent()
+        val schema = PluginJson.parseUiSchema(raw)
+        assertFalse(schema.settings.getValue("music").persistent)
+        assertFalse(schema.settings.getValue("location").persistent)
+        assertFalse(schema.settings.getValue("gif").persistent)
+        assertTrue(schema.settings.getValue("style").persistent)
+        assertEquals("default", schema.settings.getValue("style").styles?.single()?.id)
+    }
+
 }

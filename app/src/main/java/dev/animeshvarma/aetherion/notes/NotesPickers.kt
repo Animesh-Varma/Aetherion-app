@@ -84,11 +84,22 @@ data class PlaceSelection(
             locationId = id,
             latitude = latitude
         )
+
+    fun toFieldJson(): JsonObject = buildJsonObject {
+        put("location_id", JsonPrimitive(id))
+        put("location_id_type", JsonPrimitive(locationIdType))
+        put("latitude", JsonPrimitive(latitude))
+        put("longitude", JsonPrimitive(longitude))
+        put("name", JsonPrimitive(name.orEmpty()))
+        put("subtitle", JsonPrimitive(subtitle.orEmpty()))
+    }
 }
 
 data class GifSelection(
     val id: String,
-    val isSticker: Boolean?
+    val isSticker: Boolean?,
+    val title: String = "",
+    val previewUrl: String = ""
 ) {
     /**
      * The captured create request sent `is_sticker:null` for a normal GIF picked from the
@@ -99,6 +110,13 @@ data class GifSelection(
             isSticker = if (isSticker == true) true else null,
             gifMediaId = id
         )
+
+    fun toFieldJson(): JsonObject = buildJsonObject {
+        put("gif_media_id", JsonPrimitive(id))
+        put("is_sticker", isSticker?.let(::JsonPrimitive) ?: JsonNull)
+        put("title", JsonPrimitive(title))
+        put("preview_url", JsonPrimitive(previewUrl))
+    }
 }
 
 data class CloseFriendUser(
@@ -235,14 +253,21 @@ object NotesPickerParsers {
         )
     }
 
-    fun parseGifSearch(body: String): GifSelection? {
-        if (body.isBlank()) return null
-        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
-        val results = root["results"] as? JsonObject ?: return null
-        val gifs = results["giphy_gifs"] as? JsonArray ?: return null
+    fun parseGifSearch(body: String): GifSelection? =
+        parseGifSearchResults(body).firstOrNull()
+
+    fun parseGifSearchResults(body: String, limit: Int = 40): List<GifSelection> {
+        if (body.isBlank() || limit <= 0) return emptyList()
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return emptyList()
+        val results = root["results"] as? JsonObject ?: return emptyList()
+        val gifs = results["giphy_gifs"] as? JsonArray ?: return emptyList()
+        val parsed = LinkedHashMap<String, GifSelection>()
         for (element in gifs) {
+            if (parsed.size >= limit) break
             val obj = element as? JsonObject ?: continue
             val id = obj.str("id")?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (parsed.containsKey(id)) continue
             val stickerElement = obj["is_sticker"]
             val isSticker = if (stickerElement == null || stickerElement is JsonNull) {
                 null
@@ -250,9 +275,21 @@ object NotesPickerParsers {
                 val primitive = stickerElement as? JsonPrimitive
                 primitive?.booleanOrNull ?: primitive?.intOrNull?.let { it != 0 }
             }
-            return GifSelection(id = id, isSticker = isSticker)
+            val images = obj["images"] as? JsonObject
+            val fixedHeight = images?.get("fixed_height") as? JsonObject
+            val preview = fixedHeight?.str("url")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: ((images?.get("fixed_width") as? JsonObject)?.str("url")?.trim()
+                    ?.takeIf { it.isNotEmpty() })
+                ?: ""
+            val title = obj.str("title")?.trim() ?: obj.str("alt_text")?.trim().orEmpty()
+            parsed[id] = GifSelection(
+                id = id,
+                isSticker = isSticker,
+                title = title,
+                previewUrl = preview
+            )
         }
-        return null
+        return parsed.values.toList()
     }
 
     fun parseCloseFriends(body: String): CloseFriendsLists? {
@@ -294,6 +331,13 @@ data class PickerHttpResponse(
 
 interface NotesPickerTransport {
     suspend fun musicBrowser(uuid: String, browseSessionId: String): PickerHttpResponse
+    suspend fun musicSearchV2(
+        product: String,
+        uuid: String,
+        browseSessionId: String,
+        query: String,
+        searchSessionId: String
+    ): PickerHttpResponse
     suspend fun placeSearch(variablesJson: String): PickerHttpResponse
     suspend fun gifSearch(
         requestSurface: String,
@@ -318,6 +362,22 @@ class InstagramNotesPickerTransport(
             product = NotesPickerProtocol.MUSIC_PRODUCT,
             uuid = uuid,
             browseSessionId = browseSessionId
+        )
+    }
+
+    override suspend fun musicSearchV2(
+        product: String,
+        uuid: String,
+        browseSessionId: String,
+        query: String,
+        searchSessionId: String
+    ): PickerHttpResponse = unwrap {
+        apiClient.postMusicSearchV2(
+            product = product,
+            uuid = uuid,
+            browseSessionId = browseSessionId,
+            query = query,
+            searchSessionId = searchSessionId
         )
     }
 
@@ -376,6 +436,7 @@ class NotesPickerClient(
     private val deviceIdProvider: () -> String,
     private val newBrowseSessionId: () -> String = { UUID.randomUUID().toString() },
     private val newRankToken: () -> String = { UUID.randomUUID().toString() },
+    private val newSearchSessionId: () -> String = { UUID.randomUUID().toString() },
     private val clipDurationMs: Int = NotesPickerProtocol.MUSIC_CLIP_DURATION_MS
 ) {
     suspend fun fetchMusicTracks(): NotesOutcome<List<MusicPickerSelection>> {
@@ -406,7 +467,56 @@ class NotesPickerClient(
             is NotesOutcome.Success -> NotesOutcome.Success(result.value.first())
         }
 
-    suspend fun searchFirstPlace(searchQuery: String): NotesOutcome<PlaceSelection> {
+    suspend fun preloadMusicBrowser(): NotesOutcome<Boolean> {
+        val deviceId = deviceIdProvider().trim()
+        if (deviceId.isEmpty()) return NotesOutcome.Failure(NotesErrorMapper.notLoggedIn())
+        val browseSessionId = newBrowseSessionId().trim()
+        if (browseSessionId.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.invalidPayload())
+        }
+        val response = request { transport.musicBrowser(deviceId, browseSessionId) }
+        if (response is NotesOutcome.Failure) return response
+        val http = (response as NotesOutcome.Success).value
+        checkHttp(http)?.let { return it }
+        return NotesOutcome.Success(true)
+    }
+
+    suspend fun searchMusic(query: String): NotesOutcome<List<MusicPickerSelection>> {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.invalidPayload())
+        }
+        val deviceId = deviceIdProvider().trim()
+        if (deviceId.isEmpty()) return NotesOutcome.Failure(NotesErrorMapper.notLoggedIn())
+        val browseSessionId = newBrowseSessionId().trim()
+        val searchSessionId = newSearchSessionId().trim()
+        if (browseSessionId.isEmpty() || searchSessionId.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.invalidPayload())
+        }
+        val response = request {
+            transport.musicSearchV2(
+                product = NotesPickerProtocol.MUSIC_PRODUCT,
+                uuid = deviceId,
+                browseSessionId = browseSessionId,
+                query = cleanQuery,
+                searchSessionId = searchSessionId
+            )
+        }
+        if (response is NotesOutcome.Failure) return response
+        val http = (response as NotesOutcome.Success).value
+        checkHttp(http)?.let { return it }
+        val tracks = NotesPickerParsers.parseMusicBrowserTracks(
+            body = http.body,
+            browseSessionId = browseSessionId,
+            clipDurationMs = clipDurationMs
+        )
+        if (tracks.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
+        }
+        return NotesOutcome.Success(tracks)
+    }
+
+    suspend fun searchPlaces(searchQuery: String): NotesOutcome<List<PlaceSelection>> {
         val cleanQuery = searchQuery.trim()
         if (cleanQuery.isEmpty()) return NotesOutcome.Failure(NotesErrorMapper.invalidPayload())
         val rankToken = newRankToken().trim()
@@ -425,35 +535,53 @@ class NotesPickerClient(
             addAll(parsed.metaPlaces)
             parsed.pinnedMetaPlace?.let { add(it) }
         }
-        val place = candidates.firstOrNull { place ->
-            place.id.isNotBlank() && place.latitude != null && place.longitude != null
-        } ?: return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
-        return NotesOutcome.Success(
+        val places = candidates.mapNotNull { place ->
+            val lat = place.latitude ?: return@mapNotNull null
+            val lon = place.longitude ?: return@mapNotNull null
+            if (place.id.isBlank()) return@mapNotNull null
             PlaceSelection(
                 id = place.id,
-                latitude = place.latitude!!,
-                longitude = place.longitude!!,
+                latitude = lat,
+                longitude = lon,
                 name = place.name,
                 subtitle = place.subtitle
             )
-        )
+        }
+        if (places.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
+        }
+        return NotesOutcome.Success(places)
     }
 
-    suspend fun fetchFirstGif(query: String = ""): NotesOutcome<GifSelection> {
+    suspend fun searchFirstPlace(searchQuery: String): NotesOutcome<PlaceSelection> =
+        when (val result = searchPlaces(searchQuery)) {
+            is NotesOutcome.Failure -> result
+            is NotesOutcome.Success -> NotesOutcome.Success(result.value.first())
+        }
+
+    suspend fun fetchGifs(query: String = ""): NotesOutcome<List<GifSelection>> {
         val response = request {
             transport.gifSearch(
                 requestSurface = NotesPickerProtocol.GIF_REQUEST_SURFACE,
-                query = query,
+                query = query.trim(),
                 mediaTypes = NotesPickerProtocol.GIF_MEDIA_TYPES
             )
         }
         if (response is NotesOutcome.Failure) return response
         val http = (response as NotesOutcome.Success).value
         checkHttp(http)?.let { return it }
-        val gif = NotesPickerParsers.parseGifSearch(http.body)
-            ?: return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
-        return NotesOutcome.Success(gif)
+        val gifs = NotesPickerParsers.parseGifSearchResults(http.body)
+        if (gifs.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
+        }
+        return NotesOutcome.Success(gifs)
     }
+
+    suspend fun fetchFirstGif(query: String = ""): NotesOutcome<GifSelection> =
+        when (val result = fetchGifs(query)) {
+            is NotesOutcome.Failure -> result
+            is NotesOutcome.Success -> NotesOutcome.Success(result.value.first())
+        }
 
     suspend fun listCloseFriends(): NotesOutcome<CloseFriendsLists> {
         val response = request {

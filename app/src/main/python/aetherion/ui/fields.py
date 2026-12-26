@@ -82,3 +82,54 @@ class MusicPickerField(UIField):
     def __init__(self, label: str, description: str = "", persistent: bool = False):
         super().__init__("music_picker", label, default=None, description=description,
                          persistent=persistent)
+
+
+class LocationPickerField(UIField):
+    """A place picker rendered with the host app's native location search.
+
+    The selected value is a mapping with ``location_id``, ``location_id_type``,
+    ``latitude``, ``longitude`` plus optional display fields, ready to pass to
+    ``notes.create(location=...)``. It is ephemeral by default.
+    """
+
+    def __init__(self, label: str, description: str = "", persistent: bool = False):
+        super().__init__("location_picker", label, default=None, description=description,
+                         persistent=persistent)
+
+
+class GifPickerField(UIField):
+    """A GIF picker rendered with the host app's native GIF search.
+
+    The selected value is a mapping with ``gif_media_id``, ``is_sticker`` and
+    optional display fields, ready to pass to ``notes.create(gif=...)``.
+    """
+
+    def __init__(self, label: str, description: str = "", persistent: bool = False):
+        super().__init__("gif_picker", label, default=None, description=description,
+                         persistent=persistent)
+
+
+class StylePickerField(UIField):
+    """A style/color picker rendered with the host app's native swatch row.
+
+    ``options`` is a list of dicts like::
+
+        {"id": "mint", "label": "Mint",
+         "background_hex": "#81fa8d", "text_hex": "#132020"}
+
+    The selected value is the option ``id`` string. The script maps that id to
+    whatever note customization payload it needs.
+    """
+
+    def __init__(self, label: str, options: List[Dict[str, Any]], default: str = "",
+                 description: str = "", persistent: bool = False):
+        ids = [str(option.get("id", "")) for option in options]
+        if not default and options:
+            default = ids[0]
+        super().__init__("style_picker", label, default, description, persistent=persistent)
+        self.options = [dict(option) for option in options]
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        data["styles"] = self.options
+        return data

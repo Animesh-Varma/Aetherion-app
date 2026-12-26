@@ -1,5 +1,6 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.notes.NotesActionClassification
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
@@ -20,34 +21,36 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Host-side dispatcher for SDK action envelopes arriving from an app-hosted script.
+ * Host-side dispatcher for SDK action envelopes arriving from an app-hosted plugin.
  *
  * Classification and approval requirements are authoritative here and in [NotesActionRegistry],
- * never from the script-supplied `action_type`. Profile reads are read-only; Notes writes need a
- * fresh explicit [ScriptRunApproval] for this run and no grant is persisted. Logging actions are
- * acknowledged locally and sanitized.
+ * never from the plugin-supplied `action_type`. Profile reads are read-only; Notes writes need a
+ * fresh explicit [PluginRunApproval] for this run and no grant is persisted. Logging actions are
+ * acknowledged locally and sanitized. Approved note creates first run the injected read-only
+ * composer preload activity and report it to the Activity panel.
  */
-class ScriptActionDispatcher(
+class PluginActionDispatcher(
     private val handler: NotesActionHandler,
     private val profileClient: ProfileViewClient? = null,
+    private val preWriteActivity: PreWriteActivity? = null,
     private val logSink: (String) -> Unit = { message ->
-        LoggingInterceptor.logSanitizedDiagnostic("SCRIPTS", message)
+        LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     }
 ) {
     suspend fun handle(
-        request: ScriptActionRequest,
-        approval: ScriptRunApproval? = null,
+        request: PluginActionRequest,
+        approval: PluginRunApproval? = null,
         hostLog: (String) -> Unit = {}
     ): JsonObject {
         val action = request.action
         if (action == ACTION_LOG_INFO || action == ACTION_LOG_ERROR) {
             val raw = (request.payload["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val safe = ScriptLogSanitizer.sanitize(raw)
+            val safe = PluginLogSanitizer.sanitize(raw)
             if (safe.isNotBlank()) {
                 logSink(safe)
                 hostLog(safe)
             }
-            return ScriptJson.successResponse(request.requestId)
+            return PluginJson.successResponse(request.requestId)
         }
 
         if (action in PROFILE_READ_ACTIONS) {
@@ -57,14 +60,14 @@ class ScriptActionDispatcher(
         val supported = action in SUPPORTED_NOTES_ACTIONS
         val spec = NotesActionRegistry.specFor(action)
         if (!supported || spec == null) {
-            return ScriptJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+            return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
         }
 
         val grant: NotesApprovalGrant? = when (spec.classification) {
             NotesActionClassification.READ -> null
             NotesActionClassification.WRITE -> {
                 if (approval?.approved != true) {
-                    return ScriptJson.failedResponse(
+                    return PluginJson.failedResponse(
                         request.requestId,
                         NotesErrorMapper.approvalRequired().message
                     )
@@ -80,7 +83,10 @@ class ScriptActionDispatcher(
         if (spec.classification == NotesActionClassification.WRITE &&
             grant?.approvalClass != spec.approvalClass
         ) {
-            return ScriptJson.failedResponse(request.requestId, NotesErrorMapper.notSupported().message)
+            return PluginJson.failedResponse(request.requestId, NotesErrorMapper.notSupported().message)
+        }
+        if (spec.action == NotesActionRegistry.CREATE) {
+            preWriteActivity?.run(hostLog)
         }
 
         val result = handler.handle(
@@ -93,21 +99,21 @@ class ScriptActionDispatcher(
         return mapResult(request.requestId, result)
     }
 
-    private suspend fun handleProfileAction(request: ScriptActionRequest): JsonObject {
+    private suspend fun handleProfileAction(request: PluginActionRequest): JsonObject {
         val client = profileClient
-            ?: return ScriptJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+            ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
         val username = (request.payload["username"] as? JsonPrimitive)
             ?.takeIf { it !is JsonNull }
             ?.contentOrNull
             .orEmpty()
         if (request.action == ACTION_PROFILE_GET) {
             return when (val outcome = client.fetch(username)) {
-                is ProfileFetchOutcome.Success -> ScriptJson.successResponse(
+                is ProfileFetchOutcome.Success -> PluginJson.successResponse(
                     request.requestId,
                     buildJsonObject {
                         put(
                             "profile",
-                            ScriptJson.json.encodeToJsonElement(
+                            PluginJson.json.encodeToJsonElement(
                                 ViewedProfile.serializer(),
                                 outcome.profile
                             )
@@ -115,18 +121,18 @@ class ScriptActionDispatcher(
                     }
                 )
                 is ProfileFetchOutcome.Failure ->
-                    ScriptJson.failedResponse(request.requestId, outcome.error.message)
+                    PluginJson.failedResponse(request.requestId, outcome.error.message)
             }
         }
 
         val resolvedUserId = client.resolveUserId(username)
         if (resolvedUserId == null) {
-            return ScriptJson.failedResponse(
+            return PluginJson.failedResponse(
                 request.requestId,
                 "Could not find that Instagram username."
             )
         }
-        return ScriptJson.successResponse(
+        return PluginJson.successResponse(
             request.requestId,
             buildJsonObject { put("profile_id", JsonPrimitive(resolvedUserId)) }
         )
@@ -135,9 +141,9 @@ class ScriptActionDispatcher(
     private fun mapResult(requestId: String, result: NotesActionResult): JsonObject {
         if (!result.ok) {
             val message = result.error?.message ?: DEFAULT_FAILURE_MESSAGE
-            return ScriptJson.failedResponse(requestId, message)
+            return PluginJson.failedResponse(requestId, message)
         }
-        return ScriptJson.successResponse(requestId, result.fields)
+        return PluginJson.successResponse(requestId, result.fields)
     }
 
     companion object {

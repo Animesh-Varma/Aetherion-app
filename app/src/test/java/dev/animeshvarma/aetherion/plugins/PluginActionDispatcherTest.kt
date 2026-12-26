@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
@@ -19,7 +19,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ScriptActionDispatcherTest {
+class PluginActionDispatcherTest {
 
     private class RecordedCall(
         val friendlyName: String,
@@ -49,13 +49,13 @@ class ScriptActionDispatcherTest {
     private fun dispatcherWith(
         transport: FakeNotesTransport,
         logSink: (String) -> Unit = {}
-    ): ScriptActionDispatcher {
+    ): PluginActionDispatcher {
         val client = NotesClient(
             transport = transport,
             selfUserIdProvider = { "1001" },
             selfUsernameProvider = { "synthetic_user" }
         )
-        return ScriptActionDispatcher(
+        return PluginActionDispatcher(
             handler = NotesActionHandler(client),
             logSink = logSink
         )
@@ -66,7 +66,7 @@ class ScriptActionDispatcherTest {
         action: String,
         actionType: String,
         payload: JsonObject
-    ): ScriptActionRequest = ScriptActionRequest(
+    ): PluginActionRequest = PluginActionRequest(
         requestId = requestId,
         action = action,
         actionType = actionType,
@@ -92,7 +92,7 @@ class ScriptActionDispatcherTest {
                     )
                 )
             ),
-            approval = ScriptRunApproval.None
+            approval = PluginRunApproval.None
         )
         assertEquals("req-parse", response.getValue("request_id").jsonPrimitive.content)
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
@@ -120,18 +120,18 @@ class ScriptActionDispatcherTest {
             payload = JsonObject(mapOf("text" to JsonPrimitive("synthetic text")))
         )
 
-        val denied = dispatcher.handle(request, approval = ScriptRunApproval.None)
+        val denied = dispatcher.handle(request, approval = PluginRunApproval.None)
         assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
         assertTrue(
             denied.getValue("error_message").jsonPrimitive.content.contains("approval")
         )
         assertTrue(transport.calls.isEmpty())
 
-        val deniedExplicit = dispatcher.handle(request, approval = ScriptRunApproval(approved = false))
+        val deniedExplicit = dispatcher.handle(request, approval = PluginRunApproval(approved = false))
         assertEquals("FAILED", deniedExplicit.getValue("status").jsonPrimitive.content)
         assertTrue(transport.calls.isEmpty())
 
-        val allowed = dispatcher.handle(request, approval = ScriptRunApproval(approved = true))
+        val allowed = dispatcher.handle(request, approval = PluginRunApproval(approved = true))
         assertEquals("SUCCESS", allowed.getValue("status").jsonPrimitive.content)
         assertEquals(
             "item-synthetic-1",
@@ -143,7 +143,7 @@ class ScriptActionDispatcherTest {
             dev.animeshvarma.aetherion.notes.NotesApi.Operations.CREATE_ITEM,
             transport.calls.single().friendlyName
         )
-        val sentVars = ScriptJson.json.parseToJsonElement(transport.calls.single().variablesJson)
+        val sentVars = PluginJson.json.parseToJsonElement(transport.calls.single().variablesJson)
             .jsonObject
         val params = sentVars.getValue("request").jsonObject
             .getValue("additional_params").jsonObject
@@ -168,11 +168,11 @@ class ScriptActionDispatcherTest {
             actionType = "READ",
             payload = JsonObject(mapOf("note_id" to JsonPrimitive("item-synthetic-1")))
         )
-        val denied = dispatcher.handle(deleteRequest, approval = ScriptRunApproval.None)
+        val denied = dispatcher.handle(deleteRequest, approval = PluginRunApproval.None)
         assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
         assertTrue(transport.calls.isEmpty())
 
-        val deleted = dispatcher.handle(deleteRequest, approval = ScriptRunApproval(approved = true))
+        val deleted = dispatcher.handle(deleteRequest, approval = PluginRunApproval(approved = true))
         assertEquals("SUCCESS", deleted.getValue("status").jsonPrimitive.content)
         assertTrue(
             deleted.getValue("data").jsonObject.getValue("deleted_item_id")
@@ -253,11 +253,11 @@ class ScriptActionDispatcherTest {
                     )
                 )
             ),
-            approval = ScriptRunApproval(approved = true)
+            approval = PluginRunApproval(approved = true)
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertEquals(
-            ScriptActionDispatcher.UNSUPPORTED_ACTION_MESSAGE,
+            PluginActionDispatcher.UNSUPPORTED_ACTION_MESSAGE,
             response.getValue("error_message").jsonPrimitive.content
         )
         assertFalse(response.toString().contains("syntheticSecretToken"))

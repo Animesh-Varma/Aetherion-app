@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -12,13 +12,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
-interface ScriptKeyValueStore {
+interface PluginKeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
     fun remove(key: String)
 }
 
-class SharedPreferencesScriptStore(context: Context) : ScriptKeyValueStore {
+class SharedPreferencesPluginStore(context: Context) : PluginKeyValueStore {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
         PREFS_NAME,
         Context.MODE_PRIVATE
@@ -34,26 +34,28 @@ class SharedPreferencesScriptStore(context: Context) : ScriptKeyValueStore {
     }
 
     companion object {
-        const val PREFS_NAME = "aetherion_scripts"
+        const val PREFS_NAME = "aetherion_plugins"
     }
 }
 
 /** Validation/filtering of persisted values; only explicitly persistent fields are saved. */
-object ScriptPersistenceCodec {
+object PluginPersistenceCodec {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     fun storageKey(moduleName: String): String =
-        "scripts.${moduleName.removePrefix("scripts.")}.values"
+        "plugins.${moduleName.removePrefix("plugins.")}.values"
 
-    fun isEphemeralField(field: ScriptUiField): Boolean =
-        field.type.equals("music_picker", ignoreCase = true)
+    fun enabledKey(pluginId: String): String = "plugins.$pluginId.enabled"
 
-    /** Music-picker selections carry picker session state and are never persisted. */
-    fun isPersistable(field: ScriptUiField): Boolean =
+    fun isEphemeralField(field: PluginUiField): Boolean =
+        PluginJson.isEphemeralType(field.type)
+
+    /** Picker selections carry picker session state and are never persisted. */
+    fun isPersistable(field: PluginUiField): Boolean =
         field.persistent && !isEphemeralField(field)
 
-    fun isValidValue(field: ScriptUiField, value: JsonElement): Boolean {
-        if (field.type.lowercase() == "music_picker") {
+    fun isValidValue(field: PluginUiField, value: JsonElement): Boolean {
+        if (PluginJson.isEphemeralType(field.type)) {
             return value is JsonObject || value is JsonNull
         }
         val primitive = value as? JsonPrimitive ?: return false
@@ -64,6 +66,11 @@ object ScriptPersistenceCodec {
                 if (!primitive.isString) return false
                 val content = primitive.contentOrNull ?: return false
                 field.options?.contains(content) == true
+            }
+            "style_picker" -> {
+                if (!primitive.isString) return false
+                val content = primitive.contentOrNull ?: return false
+                field.styles?.any { it.id == content } == true
             }
             "integer", "int" -> {
                 if (primitive.isString) return false
@@ -77,7 +84,7 @@ object ScriptPersistenceCodec {
     }
 
     fun filterPersistent(
-        schema: ScriptUiSchema,
+        schema: PluginUiSchema,
         values: Map<String, JsonElement>
     ): Map<String, JsonElement> {
         val result = LinkedHashMap<String, JsonElement>()
@@ -96,18 +103,18 @@ object ScriptPersistenceCodec {
     }
 }
 
-class ScriptPersistenceStore(
-    private val store: ScriptKeyValueStore
+class PluginPersistenceStore(
+    private val store: PluginKeyValueStore
 ) {
-    fun load(moduleName: String, schema: ScriptUiSchema): Map<String, JsonElement> {
-        val root = ScriptPersistenceCodec.decode(
-            store.getString(ScriptPersistenceCodec.storageKey(moduleName))
+    fun load(moduleName: String, schema: PluginUiSchema): Map<String, JsonElement> {
+        val root = PluginPersistenceCodec.decode(
+            store.getString(PluginPersistenceCodec.storageKey(moduleName))
         ) ?: return emptyMap()
         val result = LinkedHashMap<String, JsonElement>()
         for ((key, value) in root) {
             val field = schema.settings[key] ?: continue
-            if (!ScriptPersistenceCodec.isPersistable(field)) continue
-            if (!ScriptPersistenceCodec.isValidValue(field, value)) continue
+            if (!PluginPersistenceCodec.isPersistable(field)) continue
+            if (!PluginPersistenceCodec.isValidValue(field, value)) continue
             result[key] = value
         }
         return result
@@ -115,11 +122,11 @@ class ScriptPersistenceStore(
 
     fun save(
         moduleName: String,
-        schema: ScriptUiSchema,
+        schema: PluginUiSchema,
         values: Map<String, JsonElement>
     ) {
-        val filtered = ScriptPersistenceCodec.filterPersistent(schema, values)
-        val key = ScriptPersistenceCodec.storageKey(moduleName)
+        val filtered = PluginPersistenceCodec.filterPersistent(schema, values)
+        val key = PluginPersistenceCodec.storageKey(moduleName)
         if (filtered.isEmpty()) {
             store.remove(key)
         } else {
@@ -128,6 +135,13 @@ class ScriptPersistenceStore(
     }
 
     fun clear(moduleName: String) {
-        store.remove(ScriptPersistenceCodec.storageKey(moduleName))
+        store.remove(PluginPersistenceCodec.storageKey(moduleName))
+    }
+
+    fun isEnabled(pluginId: String): Boolean =
+        store.getString(PluginPersistenceCodec.enabledKey(pluginId)) != "false"
+
+    fun setEnabled(pluginId: String, enabled: Boolean) {
+        store.putString(PluginPersistenceCodec.enabledKey(pluginId), if (enabled) "true" else "false")
     }
 }

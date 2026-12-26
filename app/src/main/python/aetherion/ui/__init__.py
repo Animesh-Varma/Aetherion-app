@@ -7,6 +7,9 @@ from .fields import (
     DropdownField,
     OAuthField,
     MusicPickerField,
+    LocationPickerField,
+    GifPickerField,
+    StylePickerField,
 )
 
 __all__ = [
@@ -18,4 +21,7 @@ __all__ = [
     "DropdownField",
     "OAuthField",
     "MusicPickerField",
+    "LocationPickerField",
+    "GifPickerField",
+    "StylePickerField",
 ]

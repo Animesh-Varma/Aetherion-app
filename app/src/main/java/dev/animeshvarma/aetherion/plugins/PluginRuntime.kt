@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import android.content.Context
 import com.chaquo.python.Python
@@ -8,12 +8,12 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
- * Thin Chaquopy entry point for app-hosted Aetherion scripts.
+ * Thin Chaquopy entry point for app-hosted Aetherion plugins.
  *
  * All methods call into Python synchronously; callers must run them on a
  * background dispatcher/executor, never the main thread.
  */
-object ScriptRuntime {
+object PluginRuntime {
     const val HOST_MODULE = "aetherion_host"
 
     @Synchronized
@@ -23,28 +23,37 @@ object ScriptRuntime {
         }
     }
 
-    fun loadUi(context: Context, moduleName: String): ScriptUiSchema {
+    fun listPlugins(context: Context): List<PluginDescriptor> {
+        ensureStarted(context)
+        val raw = Python.getInstance()
+            .getModule(HOST_MODULE)
+            .callAttr("list_plugins")
+            .toString()
+        return PluginJson.parsePlugins(raw)
+    }
+
+    fun loadUi(context: Context, moduleName: String): PluginUiSchema {
         ensureStarted(context)
         val raw = Python.getInstance()
             .getModule(HOST_MODULE)
             .callAttr("build_ui", moduleName)
             .toString()
-        return ScriptJson.parseUiSchema(raw)
+        return PluginJson.parseUiSchema(raw)
     }
 
-    fun runScript(
+    fun runPlugin(
         context: Context,
         moduleName: String,
         options: JsonObject,
-        onAction: (ScriptActionRequest) -> JsonObject,
+        onAction: (PluginActionRequest) -> JsonObject,
         onLog: (String) -> Unit = {}
-    ): ScriptRunOutcome {
+    ): PluginRunOutcome {
         ensureStarted(context)
-        val actions = mutableListOf<ScriptActionRequest>()
+        val actions = mutableListOf<PluginActionRequest>()
         val logs = mutableListOf<String>()
 
         val transportBridge = PythonTransportBridge { requestJson ->
-            val request = ScriptJson.parseRequest(requestJson)
+            val request = PluginJson.parseRequest(requestJson)
             actions += request
             onAction(request).toString()
         }
@@ -57,8 +66,8 @@ object ScriptRuntime {
             .getModule(HOST_MODULE)
             .callAttr("run", moduleName, options.toString(), transportBridge, logBridge)
             .toString()
-        val element = ScriptJson.json.parseToJsonElement(raw)
+        val element = PluginJson.json.parseToJsonElement(raw)
         val result: JsonElement? = if (element is JsonNull) null else element
-        return ScriptRunOutcome(result = result, actions = actions, logs = logs)
+        return PluginRunOutcome(result = result, actions = actions, logs = logs)
     }
 }

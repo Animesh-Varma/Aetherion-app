@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesActionRequest
@@ -77,7 +77,7 @@ class ProfileActionsTest {
         action: String,
         actionType: String,
         payload: JsonObject
-    ) = ScriptActionRequest(
+    ) = PluginActionRequest(
         requestId = requestId,
         action = action,
         actionType = actionType,
@@ -96,7 +96,7 @@ class ProfileActionsTest {
 
     @Test
     fun profileGetRunsAsAuthoritativeReadWithoutApprovalAndReturnsViewData() = runBlocking {
-        val dispatcher = ScriptActionDispatcher(
+        val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
             logSink = {}
@@ -108,7 +108,7 @@ class ProfileActionsTest {
                 actionType = "WRITE",
                 payload = JsonObject(mapOf("username" to JsonPrimitive("synthetic_user")))
             ),
-            approval = ScriptRunApproval.None
+            approval = PluginRunApproval.None
         )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         val profile = response.getValue("data").jsonObject.getValue("profile").jsonObject
@@ -120,7 +120,7 @@ class ProfileActionsTest {
 
     @Test
     fun profileGetFailureReturnsSanitizedFixedMessage() = runBlocking {
-        val dispatcher = ScriptActionDispatcher(
+        val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
             logSink = {}
@@ -143,7 +143,7 @@ class ProfileActionsTest {
 
     @Test
     fun profileActionsFailUnsupportedWithoutClient() = runBlocking {
-        val dispatcher = ScriptActionDispatcher(handler = notesHandler(), logSink = {})
+        val dispatcher = PluginActionDispatcher(handler = notesHandler(), logSink = {})
         val response = dispatcher.handle(
             request(
                 requestId = "req-no-client",
@@ -154,7 +154,7 @@ class ProfileActionsTest {
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertEquals(
-            ScriptActionDispatcher.UNSUPPORTED_ACTION_MESSAGE,
+            PluginActionDispatcher.UNSUPPORTED_ACTION_MESSAGE,
             response.getValue("error_message").jsonPrimitive.content
         )
     }
@@ -162,7 +162,7 @@ class ProfileActionsTest {
     @Test
     fun infoGetProfileIdReturnsNumericIdWithoutLoggingIt() = runBlocking {
         val sink = mutableListOf<String>()
-        val dispatcher = ScriptActionDispatcher(
+        val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
             logSink = { sink += it }
@@ -206,7 +206,7 @@ class ProfileActionsTest {
         )
         val result = handler.handle(request)
         assertTrue(result.ok)
-        val variables = ScriptJson.json.parseToJsonElement(notesTransport.variablesJson!!)
+        val variables = PluginJson.json.parseToJsonElement(notesTransport.variablesJson!!)
             .jsonObject
         assertEquals("12345678901", variables.getValue("user_id").jsonPrimitive.content)
     }

@@ -329,6 +329,12 @@ interface InstagramApiService {
         @Field("browse_session_id") browseSessionId: String
     ): Response<ResponseBody>
 
+    @FormUrlEncoded
+    @POST("music/search_v2/")
+    suspend fun postMusicSearchV2(
+        @FieldMap fields: Map<String, String>
+    ): Response<ResponseBody>
+
     @GET("creatives/story_media_search_keyed_format/")
     suspend fun getStoryMediaSearchKeyedFormat(
         @Query("request_surface") requestSurface: String,

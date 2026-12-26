@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.profile.ViewedProfile
@@ -13,7 +13,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 
 /** Short, sanitized logs for the Scripts panel/LoggingInterceptor. */
-object ScriptLogSanitizer {
+object PluginLogSanitizer {
     private const val MAX_LINE_LENGTH = 220
 
     private val assignmentPattern = Regex(
@@ -39,48 +39,48 @@ object ScriptLogSanitizer {
     }
 }
 
-data class ScriptResultPresentation(
+data class PluginResultPresentation(
     val ok: Boolean,
     val message: String,
     val profile: ViewedProfile? = null
 )
 
 /** Turns a script result into a small human-friendly status plus optional profile view. */
-object ScriptResultPresenter {
-    fun present(result: JsonElement?): ScriptResultPresentation {
+object PluginResultPresenter {
+    fun present(result: JsonElement?): PluginResultPresentation {
         if (result == null || result is JsonNull) {
-            return ScriptResultPresentation(false, "No result returned.")
+            return PluginResultPresentation(false, "No result returned.")
         }
         val obj = result as? JsonObject
-            ?: return ScriptResultPresentation(false, "Unexpected script result.")
+            ?: return PluginResultPresentation(false, "Unexpected script result.")
         val ok = (obj["ok"] as? JsonPrimitive)?.booleanOrNull ?: true
         if (!ok) {
             val error = (obj["error"] as? JsonPrimitive)?.contentOrNull
                 ?.takeIf { it.isNotBlank() }
-            val message = ScriptLogSanitizer.sanitize(error ?: "Something went wrong.")
+            val message = PluginLogSanitizer.sanitize(error ?: "Something went wrong.")
                 .ifBlank { "Something went wrong." }
-            return ScriptResultPresentation(false, message)
+            return PluginResultPresentation(false, message)
         }
         val view = (obj["view"] as? JsonPrimitive)?.contentOrNull
         val profileElement = obj["profile"]
         if (view == "profile") {
             val profile = (profileElement as? JsonObject)?.let { element ->
                 runCatching {
-                    ScriptJson.json.decodeFromJsonElement(ViewedProfile.serializer(), element)
+                    PluginJson.json.decodeFromJsonElement(ViewedProfile.serializer(), element)
                 }.getOrNull()
-            } ?: return ScriptResultPresentation(false, "Could not open that profile.")
-            return ScriptResultPresentation(true, "Profile loaded.", profile)
+            } ?: return PluginResultPresentation(false, "Could not open that profile.")
+            return PluginResultPresentation(true, "Profile loaded.", profile)
         }
         val action = (obj["action"] as? JsonPrimitive)?.contentOrNull
         val explicit = (obj["message"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotBlank() }
-        val message = explicit?.let { ScriptLogSanitizer.sanitize(it) }
+        val message = explicit?.let { PluginLogSanitizer.sanitize(it) }
             ?.takeIf { it.isNotBlank() }
             ?: when (action) {
                 "notes.create" -> "Note shared."
                 else -> "Done."
             }
-        return ScriptResultPresentation(true, message)
+        return PluginResultPresentation(true, message)
     }
 }
 
@@ -88,7 +88,7 @@ object ScriptResultPresenter {
  * Safe, short result summary for the UI. Raw response payloads (note text, IDs, music asset
  * IDs, theme/URL values) are never copied into the display string.
  */
-object ScriptResultSummary {
+object PluginResultSummary {
     private val allowedTopLevelScalars = listOf(
         "ok", "mode", "action", "status", "scope", "visibility", "color",
         "has_music", "has_gif", "has_location", "comments_enabled"
@@ -106,7 +106,7 @@ object ScriptResultSummary {
             }
         }
         (obj["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
-            safe["error"] = JsonPrimitive(ScriptLogSanitizer.sanitize(it))
+            safe["error"] = JsonPrimitive(PluginLogSanitizer.sanitize(it))
         }
         for (presenceKey in listOf("target_username", "target_user_id", "note_id")) {
             val value = obj[presenceKey]
@@ -122,7 +122,7 @@ object ScriptResultSummary {
             }
             (response["error_message"] as? JsonPrimitive)?.contentOrNull
                 ?.takeIf { it.isNotBlank() }?.let {
-                    safe["response_error"] = JsonPrimitive(ScriptLogSanitizer.sanitize(it))
+                    safe["response_error"] = JsonPrimitive(PluginLogSanitizer.sanitize(it))
                 }
             val data = response["data"] as? JsonObject
             if (data != null) {

@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,10 +19,10 @@ class VendoredSdkSyncTest {
             }
             .toMap()
         assertEquals("Animesh-Varma/Aetherion-SDK", manifest["source"])
-        assertEquals("e57e0a9", manifest["commit"])
+        assertEquals("433ca5a", manifest["commit"])
 
         val allTreeFiles = ((File(root, "aetherion").walkTopDown().toList() +
-            File(root, "scripts").walkTopDown().toList()))
+            File(root, "plugins").walkTopDown().toList()))
             .filter { it.isFile }
             .filterNot { it.path.contains("__pycache__") }
         assertFalse(
@@ -32,7 +32,7 @@ class VendoredSdkSyncTest {
         assertFalse(
             "Vendored SDK tree must not contain __pycache__",
             (File(root, "aetherion").walkTopDown().toList() +
-                File(root, "scripts").walkTopDown().toList())
+                File(root, "plugins").walkTopDown().toList())
                 .any { it.isDirectory && it.name == "__pycache__" }
         )
 
@@ -40,10 +40,10 @@ class VendoredSdkSyncTest {
             .filter { it.extension == "py" }
             .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
 
-        assertEquals(29, files.size)
+        assertEquals(31, files.size)
         assertEquals(files.size.toString(), manifest["files"])
-        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "scripts/profile_viewer.py" })
-        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "scripts/set_note.py" })
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/profile_viewer.py" })
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "plugins/set_note.py" })
 
         val digest = MessageDigest.getInstance("SHA-256")
         for (file in files) {

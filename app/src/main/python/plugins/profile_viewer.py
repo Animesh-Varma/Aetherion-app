@@ -1,23 +1,29 @@
-"""Aetherion app script: look up a username and open their profile in Aetherion.
+"""Aetherion plugin: look up a username and open their profile in Aetherion.
 
-The Scripts tab renders the username field declared by ``build_ui()``. When
-run, the script asks the host to fetch the profile and returns the data under
+The Plugins UI renders the username field declared by ``build_ui()``. When run,
+the plugin asks the host to fetch the profile and returns the data under
 ``view = "profile"`` so the app can open its profile viewer.
 """
 import re
 from typing import Any, Callable, Dict, Optional
 
-from aetherion.scripts import ScriptLogger
+from aetherion.plugins import PluginLogger
 from aetherion.ui import StringField, UIBuilder
+
+PLUGIN_ID = "profile_viewer"
+PLUGIN_TITLE = "Profile Viewer"
+PLUGIN_DESCRIPTION = "Open any Instagram profile inside Aetherion."
+PLUGIN_VERSION = "1.0.0"
+PLUGIN_ACTION_LABEL = "Open profile"
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 
 
 def build_ui() -> UIBuilder:
-    """Return the UI schema rendered by the Scripts tab."""
+    """Return the UI schema rendered by the Plugins settings page."""
     return UIBuilder(
-        title="View profile",
-        description="Enter an Instagram username to open their profile inside Aetherion.",
+        title=PLUGIN_TITLE,
+        description=PLUGIN_DESCRIPTION,
         settings={
             "username": StringField(
                 label="Instagram username",
@@ -50,7 +56,7 @@ def run(
 ) -> Dict[str, Any]:
     """Fetch a profile through the host and return it for the profile viewer."""
     options = options or {}
-    logger = ScriptLogger(sdk, log)
+    logger = PluginLogger(sdk, log)
     try:
         username = _normalize_username(options.get("username"))
         logger("Looking up profile…")

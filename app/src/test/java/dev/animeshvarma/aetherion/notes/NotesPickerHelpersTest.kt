@@ -335,6 +335,81 @@ class NotesPickerHelpersTest {
     }
 
     @Test
+    fun pickerClientSearchMusicPlacesAndGifsUseProtocolArguments() = runBlocking {
+        val musicSearchBody = """
+            {
+              "alacorn_session_id": "alacorn-synthetic",
+              "items": [
+                {
+                  "track": {
+                    "audio_asset_id": "asset-search-1",
+                    "audio_cluster_id": "cluster-search-1",
+                    "title": "Search Track",
+                    "display_artist": "Search Artist",
+                    "highlight_start_times_in_ms": [2000]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val placesBody = """
+            {
+              "data": {
+                "ig_place_search": {
+                  "rank_token": "rank-synthetic-0001",
+                  "meta_places": [
+                    {"id": "place-1", "name": "Synthetic Place 1", "subtitle": "Area 1", "latitude": 12.5, "longitude": -7.25},
+                    {"id": "place-2", "name": "Synthetic Place 2", "subtitle": "Area 2", "latitude": 13.5, "longitude": -8.25}
+                  ],
+                  "pinned_meta_place": null
+                }
+              }
+            }
+        """.trimIndent()
+        val gifBody = """
+            {"results":{"giphy_gifs":[
+              {"id":"gif-1","is_sticker":0,"title":"Synthetic One","images":{"fixed_height":{"url":"https://example.invalid/1.gif"}}},
+              {"id":"gif-2","is_sticker":true,"title":"Synthetic Two","images":{"fixed_height":{"url":"https://example.invalid/2.gif"}}}
+            ]}}
+        """.trimIndent()
+        val transport = FakePickerTransport(
+            ArrayDeque(
+                listOf(
+                    PickerHttpResponse(200, musicSearchBody),
+                    PickerHttpResponse(200, placesBody),
+                    PickerHttpResponse(200, gifBody)
+                )
+            )
+        )
+        val client = pickerClient(transport)
+        val tracks = client.searchMusic("  Synthetic Song  ")
+        assertTrue(tracks is NotesOutcome.Success)
+        val track = (tracks as NotesOutcome.Success).value.single()
+        assertEquals("Search Track", track.title)
+        assertEquals("Search Artist", track.artist)
+        assertEquals("asset-search-1", track.audioAssetId)
+        assertEquals(2000, track.startTime)
+        assertEquals("music_notes", transport.musicSearchProduct)
+        assertEquals("device-synthetic-0001", transport.musicSearchUuid)
+        assertEquals("browse-synthetic-0001", transport.musicSearchBrowseSessionId)
+        assertEquals("Synthetic Song", transport.musicSearchQuery)
+        assertEquals("search-synthetic-0001", transport.musicSearchSessionId)
+
+        val places = client.searchPlaces("Synthetic Place")
+        assertTrue(places is NotesOutcome.Success)
+        assertEquals(2, (places as NotesOutcome.Success).value.size)
+        assertEquals("place-2", places.value[1].id)
+
+        val gifs = client.fetchGifs("synthetic")
+        assertTrue(gifs is NotesOutcome.Success)
+        assertEquals(2, (gifs as NotesOutcome.Success).value.size)
+        assertEquals("gif-2", gifs.value[1].id)
+        assertEquals(true, gifs.value[1].isSticker)
+        assertEquals("https://example.invalid/2.gif", gifs.value[1].previewUrl)
+        assertEquals("synthetic", transport.gifQuery)
+    }
+
+    @Test
     fun pickerClientMapsHttpErrorsAndNeverRetries() = runBlocking {
         val transport = FakePickerTransport(
             ArrayDeque(
@@ -379,7 +454,8 @@ class NotesPickerHelpersTest {
             transport = transport,
             deviceIdProvider = { "device-synthetic-0001" },
             newBrowseSessionId = { "browse-synthetic-0001" },
-            newRankToken = { "rank-synthetic-0001" }
+            newRankToken = { "rank-synthetic-0001" },
+            newSearchSessionId = { "search-synthetic-0001" }
         )
 
     private fun failureCode(outcome: NotesOutcome<*>): NotesErrorCode? =
@@ -477,6 +553,27 @@ private class FakePickerTransport(
         musicUuid = uuid
         musicBrowseSessionId = browseSessionId
         return next("music")
+    }
+
+    var musicSearchProduct: String? = null
+    var musicSearchUuid: String? = null
+    var musicSearchBrowseSessionId: String? = null
+    var musicSearchQuery: String? = null
+    var musicSearchSessionId: String? = null
+
+    override suspend fun musicSearchV2(
+        product: String,
+        uuid: String,
+        browseSessionId: String,
+        query: String,
+        searchSessionId: String
+    ): PickerHttpResponse {
+        musicSearchProduct = product
+        musicSearchUuid = uuid
+        musicSearchBrowseSessionId = browseSessionId
+        musicSearchQuery = query
+        musicSearchSessionId = searchSessionId
+        return next("music_search")
     }
 
     override suspend fun placeSearch(variablesJson: String): PickerHttpResponse {

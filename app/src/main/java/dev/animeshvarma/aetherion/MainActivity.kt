@@ -31,7 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.animeshvarma.aetherion.ui.LoginScreen
 import dev.animeshvarma.aetherion.ui.LogsScreen
 import dev.animeshvarma.aetherion.ui.ProfileScreen
-import dev.animeshvarma.aetherion.ui.ScriptsScreen
+import dev.animeshvarma.aetherion.ui.PluginsScreen
 import dev.animeshvarma.aetherion.ui.theme.AetherionTheme
 
 @AndroidEntryPoint
@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainTabbedWorkspace(viewModel: MainViewModel) {
-    // 0 = Profile (default), 1 = Logs, 2 = Scripts
+    // 0 = Profile (default), 1 = Logs, 2 = Plugins
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
@@ -92,8 +92,8 @@ private fun MainTabbedWorkspace(viewModel: MainViewModel) {
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.Build, contentDescription = "Scripts") },
-                    label = { Text("Scripts") }
+                    icon = { Icon(Icons.Default.Build, contentDescription = "Plugins") },
+                    label = { Text("Plugins") }
                 )
             }
         }
@@ -106,7 +106,7 @@ private fun MainTabbedWorkspace(viewModel: MainViewModel) {
             when (selectedTab) {
                 0 -> ProfileScreen(viewModel = viewModel)
                 1 -> LogsScreen(viewModel = viewModel)
-                2 -> ScriptsScreen(mainViewModel = viewModel)
+                2 -> PluginsScreen(mainViewModel = viewModel)
             }
         }
     }

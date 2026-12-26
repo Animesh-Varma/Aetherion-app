@@ -698,6 +698,24 @@ class InstagramApiClient(
         browseSessionId = browseSessionId
     )
 
+    suspend fun postMusicSearchV2(
+        product: String,
+        uuid: String,
+        browseSessionId: String,
+        query: String,
+        searchSessionId: String
+    ): Response<ResponseBody> = api.postMusicSearchV2(
+        mapOf(
+            "product" to product,
+            "browse_session_id" to browseSessionId,
+            "q" to query,
+            "search_session_id" to searchSessionId,
+            "from_typeahead" to "false",
+            "from_search" to "true",
+            "from_typing_page" to "false"
+        )
+    )
+
     suspend fun getStoryMediaSearchKeyedFormat(
         requestSurface: String,
         query: String,

@@ -1,4 +1,4 @@
-package dev.animeshvarma.aetherion.scripts
+package dev.animeshvarma.aetherion.plugins
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -13,9 +13,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ScriptPersistenceStoreTest {
+class PluginPersistenceStoreTest {
 
-    private class MemoryStore : ScriptKeyValueStore {
+    private class MemoryStore : PluginKeyValueStore {
         val values = LinkedHashMap<String, String>()
         override fun getString(key: String): String? = values[key]
         override fun putString(key: String, value: String) {
@@ -26,29 +26,29 @@ class ScriptPersistenceStoreTest {
         }
     }
 
-    private fun schema(): ScriptUiSchema = ScriptUiSchema(
-        title = "Synthetic script",
+    private fun schema(): PluginUiSchema = PluginUiSchema(
+        title = "Synthetic plugin",
         settings = mapOf(
-            "mode" to ScriptUiField(
+            "mode" to PluginUiField(
                 type = "dropdown",
                 label = "Mode",
                 default = JsonPrimitive("read"),
                 persistent = true,
                 options = listOf("read", "create")
             ),
-            "comments_enabled" to ScriptUiField(
+            "comments_enabled" to PluginUiField(
                 type = "bool",
                 label = "Comments",
                 default = JsonPrimitive(true),
                 persistent = true
             ),
-            "text" to ScriptUiField(
+            "text" to PluginUiField(
                 type = "string",
                 label = "Text",
                 default = JsonPrimitive(""),
                 persistent = false
             ),
-            "count" to ScriptUiField(
+            "count" to PluginUiField(
                 type = "integer",
                 label = "Count",
                 default = JsonPrimitive(2),
@@ -56,7 +56,7 @@ class ScriptPersistenceStoreTest {
                 min = 1,
                 max = 5
             ),
-            "target" to ScriptUiField(
+            "target" to PluginUiField(
                 type = "string",
                 label = "Target",
                 default = JsonPrimitive(""),
@@ -68,10 +68,10 @@ class ScriptPersistenceStoreTest {
     @Test
     fun savesOnlyValidPersistentFieldsAndRestoresThem() {
         val store = MemoryStore()
-        val persistence = ScriptPersistenceStore(store)
+        val persistence = PluginPersistenceStore(store)
         val schema = schema()
         persistence.save(
-            "scripts.synthetic",
+            "plugins.synthetic",
             schema,
             mapOf(
                 "mode" to JsonPrimitive("create"),
@@ -82,10 +82,10 @@ class ScriptPersistenceStoreTest {
                 "unknown" to JsonPrimitive("ignored")
             )
         )
-        val key = ScriptPersistenceCodec.storageKey("scripts.synthetic")
-        assertEquals("scripts.synthetic.values", key)
+        val key = PluginPersistenceCodec.storageKey("plugins.synthetic")
+        assertEquals("plugins.synthetic.values", key)
         assertNotNull(store.getString(key))
-        val raw = ScriptPersistenceCodec.decode(store.getString(key))!!
+        val raw = PluginPersistenceCodec.decode(store.getString(key))!!
         assertFalse(raw.containsKey("text"))
         assertFalse(raw.containsKey("unknown"))
         assertEquals(
@@ -93,7 +93,7 @@ class ScriptPersistenceStoreTest {
             raw.keys.toSet()
         )
 
-        val loaded = persistence.load("scripts.synthetic", schema)
+        val loaded = persistence.load("plugins.synthetic", schema)
         assertEquals(setOf("mode", "comments_enabled", "count", "target"), loaded.keys)
         assertEquals("create", (loaded["mode"] as JsonPrimitive).content)
         assertEquals(false, (loaded["comments_enabled"] as JsonPrimitive).content.toBoolean())
@@ -105,7 +105,7 @@ class ScriptPersistenceStoreTest {
     @Test
     fun invalidOrStaleStoredValuesAreDroppedOnLoad() {
         val store = MemoryStore()
-        val key = ScriptPersistenceCodec.storageKey("scripts.synthetic")
+        val key = PluginPersistenceCodec.storageKey("plugins.synthetic")
         store.putString(
             key,
             JsonObject(
@@ -119,7 +119,7 @@ class ScriptPersistenceStoreTest {
                 )
             ).toString()
         )
-        val loaded = ScriptPersistenceStore(store).load("scripts.synthetic", schema())
+        val loaded = PluginPersistenceStore(store).load("plugins.synthetic", schema())
         assertEquals(setOf("target"), loaded.keys)
         assertEquals("", (loaded["target"] as JsonPrimitive).content)
     }
@@ -127,36 +127,36 @@ class ScriptPersistenceStoreTest {
     @Test
     fun malformedStoredJsonIsIgnoredAndClearRemovesValues() {
         val store = MemoryStore()
-        val persistence = ScriptPersistenceStore(store)
+        val persistence = PluginPersistenceStore(store)
         val schema = schema()
-        store.putString(ScriptPersistenceCodec.storageKey("scripts.synthetic"), "{not-json")
-        assertTrue(persistence.load("scripts.synthetic", schema).isEmpty())
+        store.putString(PluginPersistenceCodec.storageKey("plugins.synthetic"), "{not-json")
+        assertTrue(persistence.load("plugins.synthetic", schema).isEmpty())
 
         persistence.save(
-            "scripts.synthetic",
+            "plugins.synthetic",
             schema,
             mapOf("mode" to JsonPrimitive("create"))
         )
-        assertNotNull(store.getString(ScriptPersistenceCodec.storageKey("scripts.synthetic")))
-        persistence.clear("scripts.synthetic")
-        assertNull(store.getString(ScriptPersistenceCodec.storageKey("scripts.synthetic")))
-        assertTrue(persistence.load("scripts.synthetic", schema).isEmpty())
+        assertNotNull(store.getString(PluginPersistenceCodec.storageKey("plugins.synthetic")))
+        persistence.clear("plugins.synthetic")
+        assertNull(store.getString(PluginPersistenceCodec.storageKey("plugins.synthetic")))
+        assertTrue(persistence.load("plugins.synthetic", schema).isEmpty())
     }
 
     @Test
     fun musicPickerFieldNeverPersistsEvenWhenSchemaMarksPersistent() {
-        val musicField = ScriptUiField(
+        val musicField = PluginUiField(
             type = "music_picker",
             label = "Music",
             persistent = true
         )
-        assertFalse(ScriptPersistenceCodec.isEphemeralField(ScriptUiField(type = "string")))
-        assertFalse(ScriptPersistenceCodec.isPersistable(musicField))
-        val schema = ScriptUiSchema(
+        assertFalse(PluginPersistenceCodec.isEphemeralField(PluginUiField(type = "string")))
+        assertFalse(PluginPersistenceCodec.isPersistable(musicField))
+        val schema = PluginUiSchema(
             title = "Synthetic",
             settings = mapOf(
                 "music" to musicField,
-                "visibility" to ScriptUiField(
+                "visibility" to PluginUiField(
                     type = "dropdown",
                     label = "Share with",
                     options = listOf("Friends"),
@@ -166,7 +166,7 @@ class ScriptPersistenceStoreTest {
             )
         )
         val store = MemoryStore()
-        val persistence = ScriptPersistenceStore(store)
+        val persistence = PluginPersistenceStore(store)
         val musicValue = JsonObject(
             mapOf(
                 "audio_asset_id" to JsonPrimitive("synthetic-asset"),
@@ -175,21 +175,21 @@ class ScriptPersistenceStoreTest {
             )
         )
         persistence.save(
-            "scripts.synthetic",
+            "plugins.synthetic",
             schema,
             mapOf(
                 "music" to musicValue,
                 "visibility" to JsonPrimitive("Friends")
             )
         )
-        val stored = ScriptPersistenceCodec.decode(
-            store.getString(ScriptPersistenceCodec.storageKey("scripts.synthetic"))
+        val stored = PluginPersistenceCodec.decode(
+            store.getString(PluginPersistenceCodec.storageKey("plugins.synthetic"))
         )!!
         assertFalse(stored.containsKey("music"))
         assertTrue(stored.containsKey("visibility"))
 
         store.putString(
-            ScriptPersistenceCodec.storageKey("scripts.synthetic"),
+            PluginPersistenceCodec.storageKey("plugins.synthetic"),
             JsonObject(
                 mapOf(
                     "music" to musicValue,
@@ -197,23 +197,23 @@ class ScriptPersistenceStoreTest {
                 )
             ).toString()
         )
-        val loaded = persistence.load("scripts.synthetic", schema)
+        val loaded = persistence.load("plugins.synthetic", schema)
         assertFalse(loaded.containsKey("music"))
         assertEquals("Friends", (loaded["visibility"] as JsonPrimitive).content)
     }
 
     @Test
     fun musicPickerPersistenceAcceptsObjectOrNullOnly() {
-        val field = ScriptUiField(type = "music_picker", label = "Music")
+        val field = PluginUiField(type = "music_picker", label = "Music")
         assertTrue(
-            ScriptPersistenceCodec.isValidValue(
+            PluginPersistenceCodec.isValidValue(
                 field,
                 JsonObject(mapOf("audio_asset_id" to JsonPrimitive("synthetic-asset")))
             )
         )
-        assertTrue(ScriptPersistenceCodec.isValidValue(field, JsonNull))
-        assertFalse(ScriptPersistenceCodec.isValidValue(field, JsonPrimitive("synthetic-asset")))
-        assertFalse(ScriptPersistenceCodec.isValidValue(field, JsonPrimitive(15)))
+        assertTrue(PluginPersistenceCodec.isValidValue(field, JsonNull))
+        assertFalse(PluginPersistenceCodec.isValidValue(field, JsonPrimitive("synthetic-asset")))
+        assertFalse(PluginPersistenceCodec.isValidValue(field, JsonPrimitive(15)))
     }
 
     @Test
@@ -224,7 +224,7 @@ class ScriptPersistenceStoreTest {
             "comments_enabled" to JsonPrimitive(false),
             "count" to JsonPrimitive(3)
         )
-        val options = ScriptJson.optionsPayload(
+        val options = PluginJson.optionsPayload(
             schema = schema,
             persistedValues = persisted,
             input = mapOf(
@@ -238,14 +238,67 @@ class ScriptPersistenceStoreTest {
         assertEquals("explicit", options.getValue("text").jsonPrimitive.content)
         assertEquals("", options.getValue("target").jsonPrimitive.content)
 
-        val reset = ScriptJson.optionsPayload(schema, emptyMap(), emptyMap())
+        val reset = PluginJson.optionsPayload(schema, emptyMap(), emptyMap())
         assertEquals("read", reset.getValue("mode").jsonPrimitive.content)
         assertEquals("true", reset.getValue("comments_enabled").jsonPrimitive.content)
         assertEquals("2", reset.getValue("count").jsonPrimitive.content)
     }
+
+    @Test
+    fun stylePickerValidatesStyleIdsAndPickerFieldsStayEphemeral() {
+        val styleField = PluginUiField(
+            type = "style_picker",
+            label = "Style",
+            default = JsonPrimitive("default"),
+            persistent = true,
+            styles = listOf(
+                dev.animeshvarma.aetherion.plugins.PluginStyleOption(
+                    id = "default",
+                    label = "Default"
+                ),
+                dev.animeshvarma.aetherion.plugins.PluginStyleOption(
+                    id = "mint",
+                    label = "Mint",
+                    backgroundHex = "#81fa8d",
+                    textHex = "#132020"
+                )
+            )
+        )
+        assertTrue(PluginPersistenceCodec.isPersistable(styleField))
+        assertTrue(PluginPersistenceCodec.isValidValue(styleField, JsonPrimitive("mint")))
+        assertFalse(PluginPersistenceCodec.isValidValue(styleField, JsonPrimitive("unknown")))
+        assertFalse(PluginPersistenceCodec.isValidValue(styleField, JsonPrimitive(1)))
+
+        listOf("music_picker", "location_picker", "gif_picker").forEach { type ->
+            val field = PluginUiField(type = type, label = type, persistent = true)
+            assertTrue(
+                PluginPersistenceCodec.isValidValue(
+                    field,
+                    JsonObject(mapOf("value" to JsonPrimitive("synthetic")))
+                )
+            )
+            assertTrue(PluginPersistenceCodec.isValidValue(field, JsonNull))
+            assertFalse(PluginPersistenceCodec.isValidValue(field, JsonPrimitive("raw")))
+            assertFalse(PluginPersistenceCodec.isPersistable(field))
+        }
+    }
+
+    @Test
+    fun pluginEnabledFlagDefaultsTrueAndPersists() {
+        val store = MemoryStore()
+        val persistence = PluginPersistenceStore(store)
+        assertTrue(persistence.isEnabled("set_note"))
+        persistence.setEnabled("set_note", false)
+        assertFalse(persistence.isEnabled("set_note"))
+        assertTrue(persistence.isEnabled("profile_viewer"))
+        persistence.setEnabled("set_note", true)
+        assertTrue(persistence.isEnabled("set_note"))
+        assertEquals("plugins.set_note.enabled", PluginPersistenceCodec.enabledKey("set_note"))
+    }
+
 }
 
-class ScriptSafetyTest {
+class PluginSafetyTest {
 
     @Test
     fun resultPresenterOpensProfileAndSanitizesErrors() {
@@ -256,7 +309,7 @@ class ScriptSafetyTest {
                 "biography" to JsonPrimitive("Synthetic bio")
             )
         )
-        val opened = ScriptResultPresenter.present(
+        val opened = PluginResultPresenter.present(
             JsonObject(
                 mapOf(
                     "ok" to JsonPrimitive(true),
@@ -271,7 +324,7 @@ class ScriptSafetyTest {
         assertEquals("synthetic_user", opened.profile?.username)
         assertEquals("Synthetic User", opened.profile?.fullName)
 
-        val note = ScriptResultPresenter.present(
+        val note = PluginResultPresenter.present(
             JsonObject(
                 mapOf(
                     "ok" to JsonPrimitive(true),
@@ -284,7 +337,7 @@ class ScriptSafetyTest {
         assertEquals("Note shared.", note.message)
         assertNull(note.profile)
 
-        val failed = ScriptResultPresenter.present(
+        val failed = PluginResultPresenter.present(
             JsonObject(
                 mapOf(
                     "ok" to JsonPrimitive(false),
@@ -296,7 +349,7 @@ class ScriptSafetyTest {
         assertFalse(failed.message.contains("syntheticSecretToken"))
         assertTrue(failed.message.contains("<redacted>"))
 
-        val missingProfile = ScriptResultPresenter.present(
+        val missingProfile = PluginResultPresenter.present(
             JsonObject(
                 mapOf(
                     "ok" to JsonPrimitive(true),
@@ -312,7 +365,7 @@ class ScriptSafetyTest {
 
     @Test
     fun sanitizerRedactsUsernamesAndShortHandles() {
-        val sanitized = ScriptLogSanitizer.sanitize(
+        val sanitized = PluginLogSanitizer.sanitize(
             "Reading notes target_username=abc_123 username:foo"
         )
         assertFalse(sanitized.contains("abc_123"))
@@ -327,7 +380,7 @@ class ScriptSafetyTest {
             "IGT:2:syntheticSecretTokenABCDEFGH1234567890\n" +
             "authorization=Bearer-syntheticToken cookie=sessionid=abcdef123456 " +
             "log " + "x".repeat(400)
-        val sanitized = ScriptLogSanitizer.sanitize(raw)
+        val sanitized = PluginLogSanitizer.sanitize(raw)
         assertFalse(sanitized.contains("12345678901234567"))
         assertFalse(sanitized.contains("syntheticSecretToken"))
         assertFalse(sanitized.contains("abcdef123456"))
@@ -372,7 +425,7 @@ class ScriptSafetyTest {
                 )
             )
         )
-        val summary = ScriptResultSummary.summarize(rawResult)
+        val summary = PluginResultSummary.summarize(rawResult)
         assertTrue(summary.contains("\"ok\":true"))
         assertTrue(summary.contains("\"action\":\"notes.create\""))
         assertTrue(summary.contains("\"has_note\":true"))
@@ -416,7 +469,7 @@ class ScriptSafetyTest {
                 )
             )
         )
-        val readSummary = ScriptResultSummary.summarize(readResult)
+        val readSummary = PluginResultSummary.summarize(readResult)
         assertTrue(readSummary.contains("\"notes_count\":1"))
         assertFalse(readSummary.contains("raw-id"))
         assertFalse(readSummary.contains("raw text"))
@@ -440,15 +493,15 @@ class ScriptSafetyTest {
                 )
             )
         )
-        val deleteSummary = ScriptResultSummary.summarize(deleteResult)
+        val deleteSummary = PluginResultSummary.summarize(deleteResult)
         assertTrue(deleteSummary.contains("\"deleted_item_id_present\":true"))
         assertTrue(deleteSummary.contains("\"verified\":true"))
         assertFalse(deleteSummary.contains("raw-item-id"))
 
-        assertEquals("No result returned.", ScriptResultSummary.summarize(null))
+        assertEquals("No result returned.", PluginResultSummary.summarize(null))
         assertEquals(
             "Result unavailable (non-object response).",
-            ScriptResultSummary.summarize(JsonPrimitive("raw"))
+            PluginResultSummary.summarize(JsonPrimitive("raw"))
         )
     }
 }

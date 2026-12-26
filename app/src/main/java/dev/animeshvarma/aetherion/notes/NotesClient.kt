@@ -302,6 +302,63 @@ class NotesClient(
         ) { body -> NotesResponseParser.parseNoteCtas(body) }
     }
 
+    // ---- Captured note-composer preload helpers (read-only) ----
+
+    suspend fun readListeningNow(): NotesOutcome<Boolean> = graphQlPing(
+        friendlyName = NotesApi.Operations.LISTENING_NOW,
+        rootField = NotesApi.RootFields.LISTENING_NOW,
+        docId = NotesApi.DocIds.LISTENING_NOW,
+        variablesJson = NotesPayloadBuilders.buildListeningNowVariables().toString(),
+        clientEndpoint = NotesApi.ClientEndpoints.NOTES_CREATION_SHEET
+    )
+
+    suspend fun readSpotifyAccountLinking(): NotesOutcome<Boolean> {
+        val self = selfUserId()
+        if (self.isEmpty() || self.length > 32 || !self.all { it in '0'..'9' }) {
+            return NotesOutcome.Failure(NotesErrorMapper.notLoggedIn())
+        }
+        val variables = runCatching {
+            NotesPayloadBuilders.buildSpotifyAccountLinkingVariables(self).toString()
+        }.getOrElse { return NotesOutcome.Failure(NotesErrorMapper.invalidPayload()) }
+        return graphQlPing(
+            friendlyName = NotesApi.Operations.SPOTIFY_ACCOUNT_LINKING,
+            rootField = NotesApi.RootFields.SPOTIFY_ACCOUNT_LINKING,
+            docId = NotesApi.DocIds.SPOTIFY_ACCOUNT_LINKING,
+            variablesJson = variables,
+            clientEndpoint = NotesApi.ClientEndpoints.NOTES_CREATION_SHEET
+        )
+    }
+
+    suspend fun readAudioSearchFilters(): NotesOutcome<Boolean> = graphQlPing(
+        friendlyName = NotesApi.Operations.AUDIO_SEARCH_FILTERS,
+        rootField = NotesApi.RootFields.AUDIO_SEARCH_FILTERS,
+        docId = NotesApi.DocIds.AUDIO_SEARCH_FILTERS,
+        variablesJson = NotesPayloadBuilders.buildAudioSearchFiltersVariables().toString(),
+        clientEndpoint = NotesApi.ClientEndpoints.MUSIC_BROWSER
+    )
+
+    suspend fun refreshMadridViewer(): NotesOutcome<Boolean> = graphQlPing(
+        friendlyName = NotesApi.Operations.MADRID_VIEWER_FIELDS,
+        rootField = NotesApi.RootFields.MADRID_VIEWER_FIELDS,
+        docId = NotesApi.DocIds.MADRID_VIEWER_FIELDS,
+        variablesJson = "{}",
+        clientEndpoint = NotesApi.ClientEndpoints.NOTES_CREATION_SHEET
+    )
+
+    private suspend fun graphQlPing(
+        friendlyName: String,
+        rootField: String,
+        docId: String,
+        variablesJson: String,
+        clientEndpoint: String
+    ): NotesOutcome<Boolean> = execute(
+        friendlyName = friendlyName,
+        rootField = rootField,
+        docId = docId,
+        variablesJson = variablesJson,
+        clientEndpoint = clientEndpoint
+    ) { _ -> true }
+
     private suspend fun <T> execute(
         friendlyName: String,
         rootField: String,
