@@ -144,6 +144,79 @@ class ScriptPersistenceStoreTest {
     }
 
     @Test
+    fun musicPickerFieldNeverPersistsEvenWhenSchemaMarksPersistent() {
+        val musicField = ScriptUiField(
+            type = "music_picker",
+            label = "Music",
+            persistent = true
+        )
+        assertFalse(ScriptPersistenceCodec.isEphemeralField(ScriptUiField(type = "string")))
+        assertFalse(ScriptPersistenceCodec.isPersistable(musicField))
+        val schema = ScriptUiSchema(
+            title = "Synthetic",
+            settings = mapOf(
+                "music" to musicField,
+                "visibility" to ScriptUiField(
+                    type = "dropdown",
+                    label = "Share with",
+                    options = listOf("Friends"),
+                    default = JsonPrimitive("Friends"),
+                    persistent = true
+                )
+            )
+        )
+        val store = MemoryStore()
+        val persistence = ScriptPersistenceStore(store)
+        val musicValue = JsonObject(
+            mapOf(
+                "audio_asset_id" to JsonPrimitive("synthetic-asset"),
+                "browse_session_id" to JsonPrimitive("synthetic-session"),
+                "alacorn_session_id" to JsonPrimitive("synthetic-alacorn")
+            )
+        )
+        persistence.save(
+            "scripts.synthetic",
+            schema,
+            mapOf(
+                "music" to musicValue,
+                "visibility" to JsonPrimitive("Friends")
+            )
+        )
+        val stored = ScriptPersistenceCodec.decode(
+            store.getString(ScriptPersistenceCodec.storageKey("scripts.synthetic"))
+        )!!
+        assertFalse(stored.containsKey("music"))
+        assertTrue(stored.containsKey("visibility"))
+
+        store.putString(
+            ScriptPersistenceCodec.storageKey("scripts.synthetic"),
+            JsonObject(
+                mapOf(
+                    "music" to musicValue,
+                    "visibility" to JsonPrimitive("Friends")
+                )
+            ).toString()
+        )
+        val loaded = persistence.load("scripts.synthetic", schema)
+        assertFalse(loaded.containsKey("music"))
+        assertEquals("Friends", (loaded["visibility"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun musicPickerPersistenceAcceptsObjectOrNullOnly() {
+        val field = ScriptUiField(type = "music_picker", label = "Music")
+        assertTrue(
+            ScriptPersistenceCodec.isValidValue(
+                field,
+                JsonObject(mapOf("audio_asset_id" to JsonPrimitive("synthetic-asset")))
+            )
+        )
+        assertTrue(ScriptPersistenceCodec.isValidValue(field, JsonNull))
+        assertFalse(ScriptPersistenceCodec.isValidValue(field, JsonPrimitive("synthetic-asset")))
+        assertFalse(ScriptPersistenceCodec.isValidValue(field, JsonPrimitive(15)))
+    }
+
+    @Test
     fun persistenceMergeUsesDefaultsPersistedThenInputAndResetsNonPersistent() {
         val schema = schema()
         val persisted = mapOf(
@@ -173,6 +246,69 @@ class ScriptPersistenceStoreTest {
 }
 
 class ScriptSafetyTest {
+
+    @Test
+    fun resultPresenterOpensProfileAndSanitizesErrors() {
+        val profileJson = JsonObject(
+            mapOf(
+                "username" to JsonPrimitive("synthetic_user"),
+                "fullName" to JsonPrimitive("Synthetic User"),
+                "biography" to JsonPrimitive("Synthetic bio")
+            )
+        )
+        val opened = ScriptResultPresenter.present(
+            JsonObject(
+                mapOf(
+                    "ok" to JsonPrimitive(true),
+                    "view" to JsonPrimitive("profile"),
+                    "profile" to profileJson,
+                    "message" to JsonPrimitive("Profile loaded.")
+                )
+            )
+        )
+        assertTrue(opened.ok)
+        assertEquals("Profile loaded.", opened.message)
+        assertEquals("synthetic_user", opened.profile?.username)
+        assertEquals("Synthetic User", opened.profile?.fullName)
+
+        val note = ScriptResultPresenter.present(
+            JsonObject(
+                mapOf(
+                    "ok" to JsonPrimitive(true),
+                    "action" to JsonPrimitive("notes.create"),
+                    "message" to JsonPrimitive("Note shared.")
+                )
+            )
+        )
+        assertTrue(note.ok)
+        assertEquals("Note shared.", note.message)
+        assertNull(note.profile)
+
+        val failed = ScriptResultPresenter.present(
+            JsonObject(
+                mapOf(
+                    "ok" to JsonPrimitive(false),
+                    "error" to JsonPrimitive("Bearer IGT:2:syntheticSecretToken1234567890")
+                )
+            )
+        )
+        assertFalse(failed.ok)
+        assertFalse(failed.message.contains("syntheticSecretToken"))
+        assertTrue(failed.message.contains("<redacted>"))
+
+        val missingProfile = ScriptResultPresenter.present(
+            JsonObject(
+                mapOf(
+                    "ok" to JsonPrimitive(true),
+                    "view" to JsonPrimitive("profile"),
+                    "profile" to JsonNull
+                )
+            )
+        )
+        assertFalse(missingProfile.ok)
+        assertEquals("Could not open that profile.", missingProfile.message)
+        assertNull(missingProfile.profile)
+    }
 
     @Test
     fun sanitizerRedactsUsernamesAndShortHandles() {

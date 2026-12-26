@@ -49,3 +49,7 @@ class ProfileModule(BaseModule):
 
     def get_pinned_posts(self, username: Optional[str] = None):
         return self._sdk.execute_action(action="profile.get_pinned_posts", action_type="READ", username=username)
+
+    def get_profile(self, username: str):
+        """Read a user's profile view data (header, links, highlights, posts)."""
+        return self._sdk.execute_action(action="profile.get", action_type="READ", username=username)

@@ -300,6 +300,11 @@ interface InstagramApiService {
     @GET("direct_v2/icebreakers/get/")
     suspend fun getIcebreakers(): Response<ResponseBody>
 
+    @GET(ProfileEndpointPaths.USERNAME_INFO)
+    suspend fun getUsernameInfo(
+        @Path("user_name") username: String
+    ): Response<UserProfileResponse>
+
     @GET("direct_v2/async_get_pending_requests_preview/")
     suspend fun getPendingRequestsPreview(
         @Query("pending_inbox_filters") pendingInboxFilters: String = "[]"

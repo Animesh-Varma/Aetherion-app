@@ -43,6 +43,29 @@ class ScriptJsonTest {
     }
 
     @Test
+    fun musicPickerFieldsAreAlwaysNormalizedNonPersistent() {
+        val raw = """
+            {
+              "plugin_title": "Note",
+              "plugin_description": "Set a note.",
+              "settings": {
+                "music": {
+                  "type": "music_picker",
+                  "label": "Music",
+                  "default": null,
+                  "description": "Pick a song.",
+                  "persistent": true
+                }
+              }
+            }
+        """.trimIndent()
+        val normalized = ScriptJson.parseUiSchema(raw)
+        assertFalse(normalized.settings.getValue("music").persistent)
+        val plain = ScriptJson.parseUiSchema(raw.replace("\"music_picker\"", "\"string\""))
+        assertTrue(plain.settings.getValue("music").persistent)
+    }
+
+    @Test
     fun optionsPayloadStartsFromDefaultsAndPersistsOnlyPersistentFields() {
         val schema = ScriptJson.parseUiSchema(schemaRaw())
         val options = ScriptJson.optionsPayload(

@@ -110,6 +110,10 @@ class LoggingInterceptor : Interceptor {
 
         private fun safePath(path: String): String {
             val cleaned = path
+                .replace(
+                    Regex("(?i)(/users/)[^/]+(/usernameinfo(?:_stream)?/)"),
+                    "$1<user>$2"
+                )
                 .replace(Regex("/android-[0-9a-fA-F]{8,}"), "/<device>")
                 .replace(Regex("/[0-9]{5,}"), "/<id>")
                 .replace(Regex("/[A-Za-z0-9_\\-]{20,}={0,2}"), "/<id>")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -44,7 +45,17 @@ object ScriptPersistenceCodec {
     fun storageKey(moduleName: String): String =
         "scripts.${moduleName.removePrefix("scripts.")}.values"
 
+    fun isEphemeralField(field: ScriptUiField): Boolean =
+        field.type.equals("music_picker", ignoreCase = true)
+
+    /** Music-picker selections carry picker session state and are never persisted. */
+    fun isPersistable(field: ScriptUiField): Boolean =
+        field.persistent && !isEphemeralField(field)
+
     fun isValidValue(field: ScriptUiField, value: JsonElement): Boolean {
+        if (field.type.lowercase() == "music_picker") {
+            return value is JsonObject || value is JsonNull
+        }
         val primitive = value as? JsonPrimitive ?: return false
         return when (field.type.lowercase()) {
             "bool" -> !primitive.isString && primitive.booleanOrNull != null
@@ -72,7 +83,7 @@ object ScriptPersistenceCodec {
         val result = LinkedHashMap<String, JsonElement>()
         for ((key, value) in values) {
             val field = schema.settings[key] ?: continue
-            if (!field.persistent) continue
+            if (!isPersistable(field)) continue
             if (!isValidValue(field, value)) continue
             result[key] = value
         }
@@ -95,7 +106,7 @@ class ScriptPersistenceStore(
         val result = LinkedHashMap<String, JsonElement>()
         for ((key, value) in root) {
             val field = schema.settings[key] ?: continue
-            if (!field.persistent) continue
+            if (!ScriptPersistenceCodec.isPersistable(field)) continue
             if (!ScriptPersistenceCodec.isValidValue(field, value)) continue
             result[key] = value
         }

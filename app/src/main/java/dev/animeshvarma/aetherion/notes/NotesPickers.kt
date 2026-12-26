@@ -8,8 +8,10 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import okhttp3.ResponseBody
 import retrofit2.Response
 import java.util.UUID
@@ -35,7 +37,10 @@ data class MusicPickerSelection(
     val audioClusterId: String,
     val startTime: Int,
     val duration: Int,
-    val audioApplySource: Int
+    val audioApplySource: Int,
+    val title: String = "",
+    val artist: String = "",
+    val coverArtworkUri: String = ""
 ) {
     fun toMusicNoteCreateInfo(selectedLyrics: String? = null): MusicNoteCreateInfo =
         MusicNoteCreateInfo(
@@ -48,6 +53,20 @@ data class MusicPickerSelection(
             browseSessionId = browseSessionId,
             alacornSessionId = alacornSessionId
         )
+
+    /** Ephemeral Scripts-field value for a picked track (never persisted). */
+    fun toFieldJson(): JsonObject = buildJsonObject {
+        put("start_time", JsonPrimitive(startTime))
+        put("duration", JsonPrimitive(duration))
+        put("audio_asset_id", JsonPrimitive(audioAssetId))
+        put("audio_cluster_id", JsonPrimitive(audioClusterId))
+        put("audio_apply_source", JsonPrimitive(audioApplySource))
+        put("browse_session_id", JsonPrimitive(browseSessionId))
+        put("alacorn_session_id", JsonPrimitive(alacornSessionId))
+        put("title", JsonPrimitive(title))
+        put("display_artist", JsonPrimitive(artist))
+        put("cover_artwork_uri", JsonPrimitive(coverArtworkUri))
+    }
 }
 
 data class PlaceSelection(
@@ -116,12 +135,45 @@ object NotesPickerParsers {
         body: String,
         browseSessionId: String,
         clipDurationMs: Int = NotesPickerProtocol.MUSIC_CLIP_DURATION_MS
-    ): MusicPickerSelection? {
-        if (body.isBlank() || browseSessionId.isBlank() || clipDurationMs <= 0) return null
-        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+    ): MusicPickerSelection? = parseMusicBrowserTracks(
+        body = body,
+        browseSessionId = browseSessionId,
+        clipDurationMs = clipDurationMs
+    ).firstOrNull()
+
+    /**
+     * Collects every usable track from the audio-browser response, preserving order and
+     * deduplicating by audio asset id. Display metadata is kept for the native picker UI.
+     */
+    fun parseMusicBrowserTracks(
+        body: String,
+        browseSessionId: String,
+        clipDurationMs: Int = NotesPickerProtocol.MUSIC_CLIP_DURATION_MS
+    ): List<MusicPickerSelection> {
+        if (body.isBlank() || browseSessionId.isBlank() || clipDurationMs <= 0) return emptyList()
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return emptyList()
         val alacornSessionId = root.str("alacorn_session_id")?.trim()
-            ?.takeIf { it.isNotEmpty() } ?: return null
-        val items = root["items"] as? JsonArray ?: return null
+            ?.takeIf { it.isNotEmpty() } ?: return emptyList()
+        val items = root["items"] as? JsonArray ?: return emptyList()
+        val tracks = LinkedHashMap<String, MusicPickerSelection>()
+
+        fun addFrom(track: JsonObject, item: JsonObject?) {
+            val selection = selectionFromTrack(
+                track = track,
+                browseSessionId = browseSessionId,
+                alacornSessionId = alacornSessionId,
+                clipDurationMs = clipDurationMs
+            ) ?: return
+            if (tracks.containsKey(selection.audioAssetId)) return
+            val title = selection.title.ifBlank {
+                item?.str("title")?.trim().orEmpty()
+            }
+            val artist = selection.artist.ifBlank {
+                item?.str("display_artist")?.trim().orEmpty()
+            }
+            tracks[selection.audioAssetId] = selection.copy(title = title, artist = artist)
+        }
+
         for (itemElement in items) {
             val item = itemElement as? JsonObject ?: continue
             val previews = ((item["playlist"] as? JsonObject)?.get("preview_items") as? JsonArray)
@@ -130,24 +182,20 @@ object NotesPickerParsers {
                 for (previewElement in previews) {
                     val preview = previewElement as? JsonObject ?: continue
                     val track = preview["track"] as? JsonObject ?: continue
-                    selectionFromTrack(
-                        track = track,
-                        browseSessionId = browseSessionId,
-                        alacornSessionId = alacornSessionId,
-                        clipDurationMs = clipDurationMs
-                    )?.let { return it }
+                    addFrom(track, item)
                 }
             }
-            (item["track"] as? JsonObject)?.let { track ->
-                selectionFromTrack(
-                    track = track,
-                    browseSessionId = browseSessionId,
-                    alacornSessionId = alacornSessionId,
-                    clipDurationMs = clipDurationMs
-                )?.let { return it }
+            val directTrack = item["track"] as? JsonObject
+            if (directTrack != null) {
+                addFrom(directTrack, item)
+            } else if (previews == null &&
+                !item.str("audio_asset_id").isNullOrBlank() &&
+                !item.str("audio_cluster_id").isNullOrBlank()
+            ) {
+                addFrom(item, item)
             }
         }
-        return null
+        return tracks.values.toList()
     }
 
     private fun selectionFromTrack(
@@ -178,7 +226,12 @@ object NotesPickerParsers {
             audioClusterId = audioClusterId,
             startTime = startTime,
             duration = clipDurationMs,
-            audioApplySource = NotesApi.AudioApplySource.MUSIC_PICKER.wireValue
+            audioApplySource = NotesApi.AudioApplySource.MUSIC_PICKER.wireValue,
+            title = track.str("title")?.trim().orEmpty(),
+            artist = track.str("display_artist")?.trim().orEmpty(),
+            coverArtworkUri = track.str("cover_artwork_uri")?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: track.str("cover_artwork_thumbnail_uri")?.trim().orEmpty()
         )
     }
 
@@ -325,7 +378,7 @@ class NotesPickerClient(
     private val newRankToken: () -> String = { UUID.randomUUID().toString() },
     private val clipDurationMs: Int = NotesPickerProtocol.MUSIC_CLIP_DURATION_MS
 ) {
-    suspend fun fetchFirstMusicTrack(): NotesOutcome<MusicPickerSelection> {
+    suspend fun fetchMusicTracks(): NotesOutcome<List<MusicPickerSelection>> {
         val deviceId = deviceIdProvider().trim()
         if (deviceId.isEmpty()) return NotesOutcome.Failure(NotesErrorMapper.notLoggedIn())
         val browseSessionId = newBrowseSessionId().trim()
@@ -336,13 +389,22 @@ class NotesPickerClient(
         if (response is NotesOutcome.Failure) return response
         val http = (response as NotesOutcome.Success).value
         checkHttp(http)?.let { return it }
-        val selection = NotesPickerParsers.parseMusicBrowserResponse(
+        val tracks = NotesPickerParsers.parseMusicBrowserTracks(
             body = http.body,
             browseSessionId = browseSessionId,
             clipDurationMs = clipDurationMs
-        ) ?: return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
-        return NotesOutcome.Success(selection)
+        )
+        if (tracks.isEmpty()) {
+            return NotesOutcome.Failure(NotesErrorMapper.serverRejected())
+        }
+        return NotesOutcome.Success(tracks)
     }
+
+    suspend fun fetchFirstMusicTrack(): NotesOutcome<MusicPickerSelection> =
+        when (val result = fetchMusicTracks()) {
+            is NotesOutcome.Failure -> result
+            is NotesOutcome.Success -> NotesOutcome.Success(result.value.first())
+        }
 
     suspend fun searchFirstPlace(searchQuery: String): NotesOutcome<PlaceSelection> {
         val cleanQuery = searchQuery.trim()

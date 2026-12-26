@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.animeshvarma.aetherion.network.SessionWarmUp
+import dev.animeshvarma.aetherion.notes.MusicPickerSelection
+import dev.animeshvarma.aetherion.notes.NotesOutcome
+import dev.animeshvarma.aetherion.notes.NotesPickerClient
+import dev.animeshvarma.aetherion.profile.ViewedProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
@@ -32,8 +37,14 @@ data class ScriptsUiState(
     val loading: Boolean = true,
     val running: Boolean = false,
     val logs: List<ScriptLogEntry> = emptyList(),
-    val resultSummary: String? = null,
-    val errorMessage: String? = null
+    val resultMessage: String? = null,
+    val resultOk: Boolean? = null,
+    val errorMessage: String? = null,
+    val profileView: ViewedProfile? = null,
+    val musicPickerFieldKey: String? = null,
+    val musicTracks: List<MusicPickerSelection> = emptyList(),
+    val musicTracksLoading: Boolean = false,
+    val musicTracksError: String? = null
 )
 
 @HiltViewModel
@@ -41,7 +52,8 @@ class ScriptsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dispatcher: ScriptActionDispatcher,
     private val store: ScriptPersistenceStore,
-    private val sessionWarmUp: SessionWarmUp
+    private val sessionWarmUp: SessionWarmUp,
+    private val notesPickerClient: NotesPickerClient
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ScriptsUiState())
@@ -61,7 +73,12 @@ class ScriptsViewModel @Inject constructor(
     fun selectScript(id: String) {
         val descriptor = ScriptRegistry.find(id) ?: return
         if (_state.value.running || _state.value.selectedScriptId == descriptor.id) return
-        _state.value = _state.value.copy(selectedScriptId = descriptor.id)
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                selectedScriptId = descriptor.id,
+                logs = emptyList()
+            )
+        }
         loadSelectedScript()
     }
 
@@ -75,8 +92,14 @@ class ScriptsViewModel @Inject constructor(
                 values = emptyMap(),
                 persistedValues = emptyMap(),
                 loading = true,
-                resultSummary = null,
-                errorMessage = null
+                resultMessage = null,
+                resultOk = null,
+                errorMessage = null,
+                profileView = null,
+                musicPickerFieldKey = null,
+                musicTracks = emptyList(),
+                musicTracksLoading = false,
+                musicTracksError = null
             )
         }
         viewModelScope.launch {
@@ -121,8 +144,9 @@ class ScriptsViewModel @Inject constructor(
         synchronized(lock) {
             val current = _state.value
             if (current.running) return
+            val persistable = ScriptPersistenceCodec.isPersistable(field)
             val newValues = current.values + (key to value)
-            val newPersisted = if (field.persistent) {
+            val newPersisted = if (persistable) {
                 current.persistedValues + (key to value)
             } else {
                 current.persistedValues
@@ -131,9 +155,84 @@ class ScriptsViewModel @Inject constructor(
                 values = newValues,
                 persistedValues = newPersisted
             )
-            if (field.persistent) {
+            if (persistable) {
                 store.save(descriptor.moduleName, schema, newPersisted)
             }
+        }
+    }
+
+    fun openMusicPicker(fieldKey: String) {
+        val schema = _state.value.schema ?: return
+        val field = schema.settings[fieldKey] ?: return
+        if (field.type.lowercase() != "music_picker") return
+        if (_state.value.running) return
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                musicPickerFieldKey = fieldKey,
+                musicTracks = emptyList(),
+                musicTracksLoading = true,
+                musicTracksError = null
+            )
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                notesPickerClient.fetchMusicTracks()
+            }
+            synchronized(lock) {
+                val current = _state.value
+                if (current.musicPickerFieldKey != fieldKey) return@launch
+                when (outcome) {
+                    is NotesOutcome.Success -> {
+                        _state.value = current.copy(
+                            musicTracks = outcome.value,
+                            musicTracksLoading = false,
+                            musicTracksError = null
+                        )
+                    }
+                    is NotesOutcome.Failure -> {
+                        val message = ScriptLogSanitizer.sanitize(outcome.error.message)
+                            .ifBlank { "Could not load music." }
+                        _state.value = current.copy(
+                            musicTracks = emptyList(),
+                            musicTracksLoading = false,
+                            musicTracksError = message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryMusicPicker() {
+        _state.value.musicPickerFieldKey?.let(::openMusicPicker)
+    }
+
+    fun selectMusicTrack(track: MusicPickerSelection) {
+        val fieldKey = _state.value.musicPickerFieldKey ?: return
+        if (_state.value.running) return
+        updateField(fieldKey, track.toFieldJson())
+        closeMusicPicker()
+    }
+
+    fun clearMusicField(fieldKey: String) {
+        if (_state.value.running) return
+        updateField(fieldKey, JsonNull)
+    }
+
+    fun closeMusicPicker() {
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                musicPickerFieldKey = null,
+                musicTracks = emptyList(),
+                musicTracksLoading = false,
+                musicTracksError = null
+            )
+        }
+    }
+
+    fun closeProfileView() {
+        synchronized(lock) {
+            _state.value = _state.value.copy(profileView = null)
         }
     }
 
@@ -147,8 +246,10 @@ class ScriptsViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 values = defaults,
                 persistedValues = emptyMap(),
-                resultSummary = null,
-                errorMessage = null
+                resultMessage = null,
+                resultOk = null,
+                errorMessage = null,
+                profileView = null
             )
         }
     }
@@ -169,8 +270,14 @@ class ScriptsViewModel @Inject constructor(
             if (_state.value.running) return
             _state.value = _state.value.copy(
                 running = true,
-                resultSummary = null,
-                errorMessage = null
+                resultMessage = null,
+                resultOk = null,
+                errorMessage = null,
+                profileView = null,
+                musicPickerFieldKey = null,
+                musicTracks = emptyList(),
+                musicTracksLoading = false,
+                musicTracksError = null
             )
         }
         // Reuse the existing normal read-only warm-up; one-shot guard prevents duplicates.
@@ -197,11 +304,13 @@ class ScriptsViewModel @Inject constructor(
                 }
             }
             outcome.onSuccess { runOutcome ->
-                val summary = ScriptResultSummary.summarize(runOutcome.result)
+                val presented = ScriptResultPresenter.present(runOutcome.result)
                 synchronized(lock) {
                     _state.value = _state.value.copy(
                         running = false,
-                        resultSummary = summary,
+                        resultMessage = presented.message,
+                        resultOk = presented.ok,
+                        profileView = presented.profile,
                         errorMessage = null
                     )
                 }
@@ -213,7 +322,8 @@ class ScriptsViewModel @Inject constructor(
                 synchronized(lock) {
                     _state.value = _state.value.copy(
                         running = false,
-                        resultSummary = null,
+                        resultMessage = null,
+                        resultOk = false,
                         errorMessage = message
                     )
                 }

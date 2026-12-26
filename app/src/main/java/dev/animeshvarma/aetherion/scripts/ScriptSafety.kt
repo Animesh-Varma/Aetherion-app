@@ -1,6 +1,7 @@
 package dev.animeshvarma.aetherion.scripts
 
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
+import dev.animeshvarma.aetherion.profile.ViewedProfile
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -8,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 
 /** Short, sanitized logs for the Scripts panel/LoggingInterceptor. */
@@ -34,6 +36,51 @@ object ScriptLogSanitizer {
             text = text.take(MAX_LINE_LENGTH - 3) + "..."
         }
         return text
+    }
+}
+
+data class ScriptResultPresentation(
+    val ok: Boolean,
+    val message: String,
+    val profile: ViewedProfile? = null
+)
+
+/** Turns a script result into a small human-friendly status plus optional profile view. */
+object ScriptResultPresenter {
+    fun present(result: JsonElement?): ScriptResultPresentation {
+        if (result == null || result is JsonNull) {
+            return ScriptResultPresentation(false, "No result returned.")
+        }
+        val obj = result as? JsonObject
+            ?: return ScriptResultPresentation(false, "Unexpected script result.")
+        val ok = (obj["ok"] as? JsonPrimitive)?.booleanOrNull ?: true
+        if (!ok) {
+            val error = (obj["error"] as? JsonPrimitive)?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+            val message = ScriptLogSanitizer.sanitize(error ?: "Something went wrong.")
+                .ifBlank { "Something went wrong." }
+            return ScriptResultPresentation(false, message)
+        }
+        val view = (obj["view"] as? JsonPrimitive)?.contentOrNull
+        val profileElement = obj["profile"]
+        if (view == "profile") {
+            val profile = (profileElement as? JsonObject)?.let { element ->
+                runCatching {
+                    ScriptJson.json.decodeFromJsonElement(ViewedProfile.serializer(), element)
+                }.getOrNull()
+            } ?: return ScriptResultPresentation(false, "Could not open that profile.")
+            return ScriptResultPresentation(true, "Profile loaded.", profile)
+        }
+        val action = (obj["action"] as? JsonPrimitive)?.contentOrNull
+        val explicit = (obj["message"] as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+        val message = explicit?.let { ScriptLogSanitizer.sanitize(it) }
+            ?.takeIf { it.isNotBlank() }
+            ?: when (action) {
+                "notes.create" -> "Note shared."
+                else -> "Done."
+            }
+        return ScriptResultPresentation(true, message)
     }
 }
 

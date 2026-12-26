@@ -5,18 +5,34 @@ data class ScriptDescriptor(
     val id: String,
     val moduleName: String,
     val title: String,
-    val description: String
+    val description: String,
+    val actionLabel: String,
+    val requiresApproval: Boolean = false,
+    val approvalTitle: String = "",
+    val approvalMessage: String = ""
 )
 
 object ScriptRegistry {
-    val notesTest = ScriptDescriptor(
-        id = "notes_test",
-        moduleName = "scripts.notes_test",
-        title = "Notes test",
-        description = "Read, create, or delete Instagram Notes through the Aetherion SDK."
+    val profileViewer = ScriptDescriptor(
+        id = "profile_viewer",
+        moduleName = "scripts.profile_viewer",
+        title = "View profile",
+        description = "Open any Instagram profile inside Aetherion.",
+        actionLabel = "Open profile"
     )
 
-    val scripts: List<ScriptDescriptor> = listOf(notesTest)
+    val setNote = ScriptDescriptor(
+        id = "set_note",
+        moduleName = "scripts.set_note",
+        title = "Set note",
+        description = "Share a note on your account, with optional music.",
+        actionLabel = "Share note",
+        requiresApproval = true,
+        approvalTitle = "Share this note?",
+        approvalMessage = "This replaces your current note on the account."
+    )
+
+    val scripts: List<ScriptDescriptor> = listOf(profileViewer, setNote)
 
     fun default(): ScriptDescriptor = scripts.first()
 

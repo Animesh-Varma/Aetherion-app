@@ -10,6 +10,7 @@ package dev.animeshvarma.aetherion.network
  */
 object ProfileEndpointPaths {
     const val USER_INFO = "users/{user_id}/info/"
+    const val USERNAME_INFO = "users/{user_name}/usernameinfo/"
     const val USER_INFO_STREAM = "users/{user_id}/info_stream/"
     const val HIGHLIGHTS_TRAY = "highlights/{user_id}/highlights_tray/"
     const val USER_FEED = "feed/user/{user_id}/"
@@ -24,6 +25,19 @@ object ProfileEndpointPaths {
 
     fun userInfo(userId: String): String =
         "users/${requireNumericUserId(userId)}/info/"
+
+    fun usernameInfo(username: String): String {
+        val clean = username.trim()
+        require(
+            clean.isNotEmpty() &&
+                clean.length <= 30 &&
+                clean.all { it.isLetterOrDigit() || it == '.' || it == '_' } &&
+                !clean.startsWith(".") &&
+                !clean.endsWith(".") &&
+                !clean.contains("..")
+        ) { "Profile lookup requires a valid username" }
+        return "users/$clean/usernameinfo/"
+    }
 
     fun userInfoStream(userId: String): String =
         "users/${requireNumericUserId(userId)}/info_stream/"

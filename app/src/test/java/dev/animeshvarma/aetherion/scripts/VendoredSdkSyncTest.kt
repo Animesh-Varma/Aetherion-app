@@ -19,16 +19,11 @@ class VendoredSdkSyncTest {
             }
             .toMap()
         assertEquals("Animesh-Varma/Aetherion-SDK", manifest["source"])
-        assertEquals("2d2c59f", manifest["commit"])
+        assertEquals("e57e0a9", manifest["commit"])
 
-        val files = (File(root, "aetherion").walkTopDown()
-            .filter { it.isFile && it.extension == "py" }
-            .toList() + File(root, "scripts/notes_test.py"))
-            .filterNot { it.path.contains("__pycache__") }
-            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
-
-        val allTreeFiles = (File(root, "aetherion").walkTopDown().filter { it.isFile }.toList() +
-            listOf(File(root, "scripts/notes_test.py")))
+        val allTreeFiles = ((File(root, "aetherion").walkTopDown().toList() +
+            File(root, "scripts").walkTopDown().toList()))
+            .filter { it.isFile }
             .filterNot { it.path.contains("__pycache__") }
         assertFalse(
             "Vendored SDK tree must not contain bytecode",
@@ -36,11 +31,19 @@ class VendoredSdkSyncTest {
         )
         assertFalse(
             "Vendored SDK tree must not contain __pycache__",
-            (File(root, "aetherion").walkTopDown().toList() + File(root, "scripts").walkTopDown().toList())
+            (File(root, "aetherion").walkTopDown().toList() +
+                File(root, "scripts").walkTopDown().toList())
                 .any { it.isDirectory && it.name == "__pycache__" }
         )
-        assertEquals(27, files.size)
+
+        val files = allTreeFiles
+            .filter { it.extension == "py" }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
+
+        assertEquals(29, files.size)
         assertEquals(files.size.toString(), manifest["files"])
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "scripts/profile_viewer.py" })
+        assertTrue(files.any { it.relativeTo(root).invariantSeparatorsPath == "scripts/set_note.py" })
 
         val digest = MessageDigest.getInstance("SHA-256")
         for (file in files) {

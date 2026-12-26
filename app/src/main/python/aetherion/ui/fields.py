@@ -68,3 +68,17 @@ class OAuthField(UIField):
         data["icon"] = self.icon
         data.pop("default", None)
         return data
+
+
+class MusicPickerField(UIField):
+    """A song picker rendered with the host app's native music picker.
+
+    Scripts receive the selected track as a mapping (or ``None`` when no song
+    is selected), ready to pass to ``notes.create(music=...)``. The stored
+    value includes session data for the current picker session, so it is not
+    persistent by default.
+    """
+
+    def __init__(self, label: str, description: str = "", persistent: bool = False):
+        super().__init__("music_picker", label, default=None, description=description,
+                         persistent=persistent)

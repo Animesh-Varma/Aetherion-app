@@ -606,6 +606,9 @@ class InstagramApiClient(
 
     suspend fun getAccountFamily(): Response<AccountFamilyResponse> = api.getAccountFamily()
 
+    suspend fun getUsernameProfile(username: String): Response<UserProfileResponse> =
+        api.getUsernameInfo(username)
+
     suspend fun getUserInfo(userId: String): Response<UserProfileResponse> =
         api.getUserInfo(ProfileEndpointPaths.requireNumericUserId(userId))
 

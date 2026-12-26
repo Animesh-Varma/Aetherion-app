@@ -8,6 +8,8 @@
 > Aetherion is an early Proof-of-Concept (PoC) alpha. This README documents the `v0.0.2-poc` pre-release: native login using the captured v460 CAA flow with embedded Cronet, native Notes read/create/delete, normal session warm-up traffic, and an app-hosted Python Scripts tab powered by Chaquopy.
 >
 > It is **not production-ready**. Protocol behaviour is inferred from observed client traffic and can change without notice. Use it only on a device and test account you own, for security research and protocol analysis, in accordance with applicable platform terms. Read [Known limitations](#known-limitations) before building or running it.
+>
+> **Development after `v0.0.2-poc`:** `master` now ships two user-facing Scripts tab scripts — **View profile** (look up a username and open the profile in an in-app viewer) and **Set note** (share a note with text, audience, and a native music picker). These are not in the published `v0.0.2-poc` APK; they are queued for the next pre-release. Current unit tests: 163.
 
 [![Version](https://img.shields.io/badge/Version-v0.0.2--poc-blue?style=flat-square&logo=android)](#)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)](LICENSE)
@@ -39,8 +41,8 @@ Aetherion explores an on-device alternative to browser automation and static API
 `v0.0.2-poc` is a pre-release PoC. The release notes are in
 [RELEASE-NOTES-v0.0.2-poc.md](RELEASE-NOTES-v0.0.2-poc.md).
 
-The following has been exercised against a live test account on one rooted physical test device
-(one rooted physical Android test device), with unit tests in this repository:
+The following has been exercised against a live test account on one rooted physical Android test
+device, with unit tests in this repository:
 
 - **Native v460 CAA login** — completed on-device using the captured login flow, Keystore-backed
   attestation material, and embedded Cronet. Resulting session cookies and profile data persisted
@@ -77,11 +79,11 @@ Aetherion-app (this repository)
 │
 ├─ Aetherion-SDK (vendored snapshot under app/src/main/python/aetherion/)
 │  ├─ Typed action contract (READ / WRITE)
-│  ├─ UI schema builder (dropdowns, fields, persistent values)
-│  └─ Notes module + script contract
+│  ├─ UI schema builder (fields, dropdowns, music picker, persistent values)
+│  └─ Notes/profile modules + script contract
 │
 └─ Scripts (app/src/main/python/scripts/)
-   └─ Allowlisted Python scripts, starting with notes_test.py
+   └─ Allowlisted Python scripts: profile_viewer.py, set_note.py
 ```
 
 - **`Aetherion-app` (this repository):** the Android host. It owns device telemetry, login,
@@ -117,11 +119,14 @@ Aetherion-app (this repository)
     membership mutations are intentionally not exposed).
   - Host-side action registry marks Notes writes `SIDE_EFFECT_WRITE`/`DELETE`; a valid approval
     grant for that exact action is required before the handler executes a write.
-- **Scripts tab:** the app hosts Python scripts inside a 64-bit Chaquopy runtime. A script
-  declares its UI fields via `build_ui()` and its behaviour via `run(sdk, options, log)`. The app
-  renders those fields, persists only fields marked `persistent=True`, shows a per-run approval
-  dialog before scripts with write actions run, dispatches actions through a host transport, and
-  shows results and logs. Currently only the bundled `notes_test` script is allowlisted.
+- **Scripts tab (current `master`):** the app hosts Python scripts inside a 64-bit Chaquopy
+  runtime. A script declares its UI fields via `build_ui()` and its behaviour via
+  `run(sdk, options, log)`. The app renders those fields as a clean per-script form with a single
+  primary action, persists only fields marked `persistent=True`, asks for confirmation before
+  write scripts run, dispatches actions through a host transport, and shows a short status and
+  activity log. The allowlist contains **View profile** (`profile_viewer.py`) and **Set note**
+  (`set_note.py`, with a native music picker). The published `v0.0.2-poc` APK has the earlier
+  single `notes_test` 27-field form.
 - **Protocol inspection:** Material 3 Login/Profile/Logs/Scripts UI, integrated network log
   drawer with filtering/copy/clear, live sequence progress, Preview demo mode, and a local
   Saved Secrets viewer for auditing device/session material stored on the device.
@@ -149,18 +154,27 @@ not part of this repository.
 
 Notes use the captured v460 GraphQL/REST operation shapes. The Kotlin `notes/` package provides
 typed models, payload builders, response/error mapping, and an action handler. The SDK exposes
-`notes.parse`, `notes.create`, and `notes.delete`; the Scripts tab's `notes_test.py` is the
-reference client covering the captured Notes options. Writes require explicit per-run approval
-from the Scripts UI.
+`notes.parse`, `notes.create`, and `notes.delete`; `examples/scripts/notes_test.py` in the SDK
+remains a developer fixture covering the captured Notes options. The Scripts tab ships
+`set_note.py` for user-facing note sharing. Writes require explicit per-run approval from the
+Scripts UI.
+
+The `profile/` package adds read-only username lookup (`users/{username}/usernameinfo/`),
+profile info, highlights, and feed helpers for the in-app **View profile** viewer. The SDK
+`profile.get` action returns only the display fields needed by that viewer and is classified
+READ by the host dispatcher.
 
 ### 3. Embedded Python / Scripts
 
-`app/src/main/python/` contains the vendored Aetherion SDK snapshot, `aetherion_host.py`
-(Kotlin↔Python bridge), and the allowlisted `notes_test.py`. Kotlin renders the script-declared
-schema and invokes `build_ui()`/`run()` through Chaquopy. Only app-bundled scripts from the
-registry can run; scripts call the SDK, and actions are dispatched to Kotlin handlers that
+`app/src/main/python/` contains the vendored Aetherion SDK snapshot (pinned in
+`app/src/main/python/VENDORED_SDK.txt`), `aetherion_host.py` (Kotlin↔Python bridge), and the
+allowlisted user scripts `profile_viewer.py` and `set_note.py`. Kotlin renders each script's
+declared schema and invokes `build_ui()`/`run()` through Chaquopy. Only app-bundled scripts from
+the registry can run; scripts call the SDK, and actions are dispatched to Kotlin handlers that
 classify READ/WRITE operations and enforce approval. Script options marked persistent are saved
-in app-private SharedPreferences; non-persistent values reset on each run.
+in app-private SharedPreferences; non-persistent values reset on each run. The native music
+picker loads suggested tracks from the host and stores only the selected track's session fields
+for that run; no music IDs are typed by the user or persisted.
 
 ### 4. Local-only storage
 
@@ -205,8 +219,9 @@ packaging are pending (see Known limitations).
 2. Enter a test account's credentials and tap **Log in** (or use **Preview demo UI** for an
    offline UI preview).
 3. After login completes, profile data, logs, and the Scripts tab become available.
-4. Open **Scripts → Notes test** to render the schema, run read actions, or approve a write
-   action.
+4. Open **Scripts** and choose **View profile** (enter a username and open the profile in
+   Aetherion) or **Set note** (write a note, optionally pick a song, choose the audience, then
+   confirm **Share note**).
 
 ---
 
@@ -230,8 +245,11 @@ packaging are pending (see Known limitations).
   combinations remain unverified (for example certain custom emoji/theme variants and CTA
   read-back). Close Friends membership add/remove is intentionally not exposed; only list
   reading is available.
-- **Scripts runtime:** only the bundled `notes_test` script is allowlisted; there is no script
-  upload, arbitrary pip package installer, or general Python sandbox management UI yet.
+- **Scripts runtime:** only the bundled `profile_viewer` and `set_note` scripts are allowlisted;
+  there is no script upload, arbitrary pip package installer, or general Python sandbox
+  management UI yet. Live device verification of the new scripts covers profile lookup/viewer
+  and music-picker loading; the note-share write path is covered by unit/contract tests and the
+  existing Notes live verification.
 - **Packaging:** the current artifact is a debug-signed, 64-bit-only APK containing debug
   symbols/runtime. Release signing, release-build packaging, and the final ABI strategy remain
   pending; third-party notices are included in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

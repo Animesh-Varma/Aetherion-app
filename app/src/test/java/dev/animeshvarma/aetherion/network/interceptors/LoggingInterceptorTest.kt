@@ -5,6 +5,8 @@ import dev.animeshvarma.aetherion.util.Constants
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +22,41 @@ class LoggingInterceptorTest {
         assertFalse(redacted.contains("123456789012345"))
         assertTrue(redacted.contains("<redacted>"))
         assertTrue(redacted.contains("<id>"))
+    }
+
+    @Test
+    fun requestAndResponseLogsRedactUsernameProfileLookupPaths() {
+        val usernames = listOf(
+            "first.last",
+            "first_last",
+            "short",
+            "synthetic_user",
+            "a".repeat(19),
+            "mixed.Case_123"
+        )
+        usernames.forEach { username ->
+            LoggingInterceptor.clearLogs()
+            val request = Request.Builder()
+                .url("https://i.instagram.com/api/v1/users/$username/usernameinfo/")
+                .build()
+            LoggingInterceptor.logRequest(request, "req-user")
+            val response = Response.Builder()
+                .request(request)
+                .protocol(okhttp3.Protocol.HTTP_2)
+                .code(200)
+                .message("OK")
+                .body(ByteArray(0).toResponseBody(null))
+                .build()
+            LoggingInterceptor.logResponse(response, "req-user", 42L)
+            val logs = LoggingInterceptor.getLogs()
+            assertTrue(logs.isNotEmpty())
+            logs.forEach { entry ->
+                assertFalse(entry.message.contains(username))
+                assertFalse(entry.message.contains("usernameinfo") && entry.message.contains("/users/$username"))
+            }
+            assertTrue(logs.any { it.message.contains("/users/<user>/usernameinfo/") })
+        }
+        LoggingInterceptor.clearLogs()
     }
 
     @Test

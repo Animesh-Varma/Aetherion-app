@@ -69,8 +69,28 @@ object ScriptJson {
         isLenient = true
     }
 
-    fun parseUiSchema(raw: String): ScriptUiSchema =
-        json.decodeFromString(ScriptUiSchema.serializer(), raw)
+    fun parseUiSchema(raw: String): ScriptUiSchema {
+        val schema = json.decodeFromString(ScriptUiSchema.serializer(), raw)
+        if (schema.settings.values.none { field ->
+                field.type.equals("music_picker", ignoreCase = true) && field.persistent
+            }
+        ) {
+            return schema
+        }
+        // Picker sessions contain one-shot IDs and must never be persisted, regardless of the
+        // schema flag supplied by a script.
+        val normalized = LinkedHashMap<String, ScriptUiField>()
+        for ((key, field) in schema.settings) {
+            normalized[key] = if (
+                field.type.equals("music_picker", ignoreCase = true) && field.persistent
+            ) {
+                field.copy(persistent = false)
+            } else {
+                field
+            }
+        }
+        return schema.copy(settings = normalized)
+    }
 
     fun parseRequest(raw: String): ScriptActionRequest {
         val root = json.parseToJsonElement(raw).jsonObject

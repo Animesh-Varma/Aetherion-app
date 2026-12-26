@@ -3,6 +3,7 @@ package dev.animeshvarma.aetherion.notes
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -141,6 +142,77 @@ class NotesPickerHelpersTest {
             "browse"
         )
         assertEquals(0, noHighlights?.startTime)
+    }
+
+    @Test
+    fun musicBrowserTracksCollectAllUniqueTracksWithDisplayMetadata() = runBlocking {
+        val body = """
+            {
+              "alacorn_session_id": "alacorn-synthetic",
+              "items": [
+                {
+                  "playlist": {
+                    "preview_items": [
+                      {
+                        "track": {
+                          "audio_asset_id": "asset-1",
+                          "audio_cluster_id": "cluster-1",
+                          "title": "Track One",
+                          "display_artist": "Artist One",
+                          "cover_artwork_uri": "https://example.invalid/art1.jpg",
+                          "highlight_start_times_in_ms": [1000]
+                        }
+                      },
+                      {
+                        "track": {
+                          "audio_asset_id": "asset-1",
+                          "audio_cluster_id": "cluster-1",
+                          "title": "Duplicate Track"
+                        }
+                      },
+                      {
+                        "track": {
+                          "audio_asset_id": "asset-2",
+                          "audio_cluster_id": "cluster-2",
+                          "title": "Track Two",
+                          "display_artist": "Artist Two",
+                          "cover_artwork_thumbnail_uri": "https://example.invalid/art2.jpg",
+                          "highlight_start_times_in_ms": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val tracks = NotesPickerParsers.parseMusicBrowserTracks(body, "browse-synthetic-1")
+        assertEquals(2, tracks.size)
+        assertEquals("Track One", tracks[0].title)
+        assertEquals("Artist One", tracks[0].artist)
+        assertEquals("https://example.invalid/art1.jpg", tracks[0].coverArtworkUri)
+        assertEquals(1000, tracks[0].startTime)
+        assertEquals(30000, tracks[0].duration)
+        assertEquals(15, tracks[0].audioApplySource)
+        assertEquals("Track Two", tracks[1].title)
+        assertEquals("Artist Two", tracks[1].artist)
+        assertEquals("https://example.invalid/art2.jpg", tracks[1].coverArtworkUri)
+        assertEquals(0, tracks[1].startTime)
+
+        val fieldJson = tracks[0].toFieldJson()
+        assertEquals("asset-1", fieldJson.getValue("audio_asset_id").jsonPrimitive.content)
+        assertEquals("cluster-1", fieldJson.getValue("audio_cluster_id").jsonPrimitive.content)
+        assertEquals("browse-synthetic-1", fieldJson.getValue("browse_session_id").jsonPrimitive.content)
+        assertEquals("alacorn-synthetic", fieldJson.getValue("alacorn_session_id").jsonPrimitive.content)
+        assertEquals("Track One", fieldJson.getValue("title").jsonPrimitive.content)
+
+        val transport = FakePickerTransport(
+            ArrayDeque(listOf(PickerHttpResponse(200, body)))
+        )
+        val outcome = pickerClient(transport).fetchMusicTracks()
+        assertTrue(outcome is NotesOutcome.Success)
+        assertEquals(2, (outcome as NotesOutcome.Success).value.size)
+        assertEquals(1, transport.calls.size)
     }
 
     @Test

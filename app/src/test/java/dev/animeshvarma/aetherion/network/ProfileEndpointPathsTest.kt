@@ -15,6 +15,10 @@ class ProfileEndpointPathsTest {
     @Test
     fun numericProfileRoutesAreBuiltWithoutBase64Ids() {
         assertEquals("users/$numericId/info/", ProfileEndpointPaths.userInfo(numericId))
+        assertEquals(
+            "users/synthetic_user/usernameinfo/",
+            ProfileEndpointPaths.usernameInfo("synthetic_user")
+        )
         assertEquals("users/$numericId/info_stream/", ProfileEndpointPaths.userInfoStream(numericId))
         assertEquals(
             "highlights/$numericId/highlights_tray/",
@@ -23,6 +27,7 @@ class ProfileEndpointPathsTest {
         assertEquals("feed/user/$numericId/", ProfileEndpointPaths.userFeed(numericId))
         val built = listOf(
             ProfileEndpointPaths.userInfo(numericId),
+            ProfileEndpointPaths.usernameInfo("synthetic_user"),
             ProfileEndpointPaths.userInfoStream(numericId),
             ProfileEndpointPaths.highlightsTray(numericId),
             ProfileEndpointPaths.userFeed(numericId)
@@ -30,6 +35,29 @@ class ProfileEndpointPathsTest {
         assertTrue(built.none { it.contains("b64") || it.contains("text_feed") })
         assertTrue(built.all { !it.startsWith("/") })
         assertTrue(built.all { it.endsWith("/") })
+    }
+
+    @Test
+    fun usernamesAreValidatedAndPathSafe() {
+        val invalid = listOf(
+            "",
+            "   ",
+            "bad user",
+            "user/other",
+            "a".repeat(31),
+            ".start",
+            "end.",
+            "two..dots"
+        )
+        invalid.forEach { value ->
+            assertThrows(IllegalArgumentException::class.java) {
+                ProfileEndpointPaths.usernameInfo(value)
+            }
+        }
+        assertEquals(
+            "users/synthetic_user/usernameinfo/",
+            ProfileEndpointPaths.usernameInfo(" synthetic_user ")
+        )
     }
 
     @Test
@@ -61,10 +89,12 @@ class ProfileEndpointPathsTest {
             )
         }
         assertTrue(routes.contains(ProfileEndpointPaths.USER_INFO))
+        assertTrue(routes.contains(ProfileEndpointPaths.USERNAME_INFO))
         assertTrue(routes.contains(ProfileEndpointPaths.USER_INFO_STREAM))
         assertTrue(routes.contains(ProfileEndpointPaths.HIGHLIGHTS_TRAY))
         assertTrue(routes.contains(ProfileEndpointPaths.USER_FEED))
         assertEquals("users/{user_id}/info/", ProfileEndpointPaths.USER_INFO)
+        assertEquals("users/{user_name}/usernameinfo/", ProfileEndpointPaths.USERNAME_INFO)
         assertEquals("users/{user_id}/info_stream/", ProfileEndpointPaths.USER_INFO_STREAM)
         assertEquals("highlights/{user_id}/highlights_tray/", ProfileEndpointPaths.HIGHLIGHTS_TRAY)
         assertEquals("feed/user/{user_id}/", ProfileEndpointPaths.USER_FEED)
