@@ -12,5 +12,6 @@
     <exclude domain="sharedpref" path="aetherion_zca.xml" />
     <exclude domain="sharedpref" path="aetherion_usdid.xml" />
     <exclude domain="sharedpref" path="aetherion_bandwidth.xml" />
+    <exclude domain="sharedpref" path="aetherion_scripts.xml" />
     <exclude domain="root" path="app_webview/" />
 </full-backup-content>

@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.kapt)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -19,6 +20,11 @@ android {
         versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            // Chaquopy 17.2 / Python 3.14 supports 64-bit ABIs only.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
 
         javaCompileOptions {
             annotationProcessorOptions {
@@ -52,6 +58,18 @@ android {
 
     composeCompiler {
         enableStrongSkippingMode = true
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        // Override with AETHERION_PYTHON or place a matching python3.14 on PATH.
+        version = "3.14"
+        buildPython(System.getenv("AETHERION_PYTHON") ?: "python3.14")
+    }
+    sourceSets.getByName("main") {
+        // Vendored Aetherion-SDK source snapshot + app scripts.
+        srcDir("src/main/python")
     }
 }
 

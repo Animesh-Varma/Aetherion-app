@@ -1,0 +1,226 @@
+{
+  "plugin_description": "Read, create, or delete Instagram Notes through the Aetherion SDK.",
+  "plugin_title": "Notes test",
+  "settings": {
+    "activation_type": {
+      "default": "none",
+      "description": "Custom color activation_type; none omits it.",
+      "label": "Activation type",
+      "options": [
+        "none",
+        "eoy_2026_battery",
+        "eoy_2026_poop",
+        "eoy_2026_zzz",
+        "eoy_2026_disco_ball"
+      ],
+      "persistent": true,
+      "type": "dropdown"
+    },
+    "alacorn_session_id": {
+      "default": "",
+      "description": "Music attachment alacorn_session_id from the host composer flow.",
+      "label": "Alacorn session id",
+      "persistent": false,
+      "type": "string"
+    },
+    "audio_apply_source": {
+      "default": "",
+      "description": "Music attachment audio_apply_source as an integer.",
+      "label": "Audio apply source",
+      "persistent": false,
+      "type": "string"
+    },
+    "audio_asset_id": {
+      "default": "",
+      "description": "Music attachment audio_asset_id.",
+      "label": "Audio asset id",
+      "persistent": false,
+      "type": "string"
+    },
+    "audio_cluster_id": {
+      "default": "",
+      "description": "Music attachment audio_cluster_id.",
+      "label": "Audio cluster id",
+      "persistent": false,
+      "type": "string"
+    },
+    "background_color_hex": {
+      "default": "",
+      "description": "Custom color background_color_hex (used when color is custom).",
+      "label": "Background color hex",
+      "persistent": true,
+      "type": "string"
+    },
+    "browse_session_id": {
+      "default": "",
+      "description": "Music attachment browse_session_id from the host composer flow.",
+      "label": "Browse session id",
+      "persistent": false,
+      "type": "string"
+    },
+    "color": {
+      "default": "default",
+      "description": "default, custom (uses the hex/activation fields), text, music, location, or gif.",
+      "label": "Color / note style",
+      "options": [
+        "default",
+        "custom",
+        "text",
+        "music",
+        "location",
+        "gif"
+      ],
+      "persistent": true,
+      "type": "dropdown"
+    },
+    "comments_enabled": {
+      "default": true,
+      "description": "Whether comments are enabled on the created note.",
+      "label": "Comments enabled",
+      "persistent": true,
+      "type": "bool"
+    },
+    "duration": {
+      "default": "",
+      "description": "Music attachment duration as an integer.",
+      "label": "Duration (ms)",
+      "persistent": false,
+      "type": "string"
+    },
+    "gif_media_id": {
+      "default": "",
+      "description": "GIF attachment gif_media_id.",
+      "label": "GIF media id",
+      "persistent": false,
+      "type": "string"
+    },
+    "is_sticker": {
+      "default": false,
+      "description": "Whether the GIF attachment is a sticker.",
+      "label": "Is sticker",
+      "persistent": false,
+      "type": "bool"
+    },
+    "latitude": {
+      "default": "",
+      "description": "Location latitude as a decimal string, e.g. 12.345.",
+      "label": "Latitude",
+      "persistent": false,
+      "type": "string"
+    },
+    "location_id": {
+      "default": "",
+      "description": "Location attachment location_id.",
+      "label": "Location id",
+      "persistent": false,
+      "type": "string"
+    },
+    "location_id_type": {
+      "default": "",
+      "description": "Location attachment location_id_type, e.g. META_PLACE_ID.",
+      "label": "Location id type",
+      "persistent": false,
+      "type": "string"
+    },
+    "longitude": {
+      "default": "",
+      "description": "Location longitude as a decimal string, e.g. -67.89.",
+      "label": "Longitude",
+      "persistent": false,
+      "type": "string"
+    },
+    "mode": {
+      "default": "read_profile",
+      "description": "Operation to run: read inbox tray, read a profile note, create, or delete.",
+      "label": "Mode",
+      "options": [
+        "read_inbox_tray",
+        "read_profile",
+        "create",
+        "delete"
+      ],
+      "persistent": true,
+      "type": "dropdown"
+    },
+    "note_id": {
+      "default": "",
+      "description": "Note id for delete; leave empty to let the host resolve the active own note.",
+      "label": "Note id",
+      "persistent": false,
+      "type": "string"
+    },
+    "scope": {
+      "default": "profile",
+      "description": "Scope for read_profile (profile, inbox_tray, or own). read_inbox_tray always uses inbox_tray.",
+      "label": "Read scope",
+      "options": [
+        "profile",
+        "inbox_tray",
+        "own"
+      ],
+      "persistent": true,
+      "type": "dropdown"
+    },
+    "secondary_text_color_hex": {
+      "default": "",
+      "description": "Custom color secondary_text_color_hex (used when color is custom).",
+      "label": "Secondary text color hex",
+      "persistent": true,
+      "type": "string"
+    },
+    "selected_lyrics": {
+      "default": "",
+      "description": "Music attachment selected_lyrics line.",
+      "label": "Selected lyrics",
+      "persistent": false,
+      "type": "string"
+    },
+    "start_time": {
+      "default": "",
+      "description": "Music attachment start_time as an integer.",
+      "label": "Start time (ms)",
+      "persistent": false,
+      "type": "string"
+    },
+    "target_user_id": {
+      "default": "",
+      "description": "Optional numeric user id for read_profile (synthetic placeholder: empty).",
+      "label": "Target user id",
+      "persistent": false,
+      "type": "string"
+    },
+    "target_username": {
+      "default": "",
+      "description": "Optional username without @ for read_profile (leave empty for self).",
+      "label": "Target username",
+      "persistent": false,
+      "type": "string"
+    },
+    "text": {
+      "default": "",
+      "description": "Note text for create; may be empty when music, gif, or location is attached.",
+      "label": "Note text",
+      "persistent": false,
+      "type": "string"
+    },
+    "text_color_hex": {
+      "default": "",
+      "description": "Custom color text_color_hex, e.g. #112233 (used when color is custom).",
+      "label": "Text color hex",
+      "persistent": true,
+      "type": "string"
+    },
+    "visibility": {
+      "default": "ALL",
+      "description": "Audience for create.",
+      "label": "Visibility",
+      "options": [
+        "ALL",
+        "FRIENDS",
+        "CLOSE_FRIENDS"
+      ],
+      "persistent": true,
+      "type": "dropdown"
+    }
+  }
+}

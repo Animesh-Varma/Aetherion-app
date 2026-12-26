@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import dev.animeshvarma.aetherion.ui.LoginScreen
 import dev.animeshvarma.aetherion.ui.LogsScreen
 import dev.animeshvarma.aetherion.ui.ProfileScreen
+import dev.animeshvarma.aetherion.ui.ScriptsScreen
 import dev.animeshvarma.aetherion.ui.theme.AetherionTheme
 
 @AndroidEntryPoint
@@ -63,7 +65,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainTabbedWorkspace(viewModel: MainViewModel) {
-    // 0 = Profile (default), 1 = Logs
+    // 0 = Profile (default), 1 = Logs, 2 = Scripts
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
@@ -87,6 +89,12 @@ private fun MainTabbedWorkspace(viewModel: MainViewModel) {
                     icon = { Icon(Icons.Default.Info, contentDescription = "Logs") },
                     label = { Text("Logs") }
                 )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Build, contentDescription = "Scripts") },
+                    label = { Text("Scripts") }
+                )
             }
         }
     ) { innerPadding ->
@@ -98,6 +106,7 @@ private fun MainTabbedWorkspace(viewModel: MainViewModel) {
             when (selectedTab) {
                 0 -> ProfileScreen(viewModel = viewModel)
                 1 -> LogsScreen(viewModel = viewModel)
+                2 -> ScriptsScreen()
             }
         }
     }
