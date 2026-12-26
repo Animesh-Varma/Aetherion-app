@@ -87,9 +87,11 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     `background_work` is an
     explicit boolean scope (default `false`): without it, plugin runs and host actions are
     blocked whenever Aetherion is not in the foreground. `background_work: true` is shown in
-    the consent sheet as a background-work request. No background scheduler/daemon exists in
-    this build; the scope gates host actions and plugin runs when Aetherion is not foreground.
-    Per-run write approval is separate and still required for notes writes.
+    the consent sheet as a background-work request. Manual runs still use the per-run write
+    confirmation where applicable; manifest-declared background auto-sync (Euterpe, every 7s)
+    is covered by the standing background/auto-update consent shown before enabling the plugin,
+    and uses an internal approved run. This is an in-process loop, not a persistent foreground
+    service surviving process death.
   - Discovery and import inspection never execute custom plugin code: module names come from
     file listing, and scopes are read statically from the literal `PLUGIN_PERMISSIONS` in a
     `.py` file with top-level `build_ui()`/`run()` definitions. A custom module is imported
@@ -110,15 +112,17 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
   Euterpe asks only for a Last.fm username and reads the public Last.fm RSS feed at
   `lfm.xiffy.nl` through `net.get_text`; no API key or secret is stored. It updates a Note
   using a text template, optional Instagram music attachment matched by title + artist
-  (with album and fuzzy normalization for obscure tracks), animated themes or normal note
+  (fuzzy normalization for obscure tracks; album is forwarded but not used in ranking),
+  animated themes or normal note
   colors (plain `user_led_customization` colors work with text, GIF and music notes), and idle
   text + GIF fallbacks including combined Text + GIF modes. Permissions are `notes.read`,
   `notes.create`, `lfm.xiffy.nl`, settings storage, `background_work: true` and `no_step: false`.
   The host auto-runs Euterpe every **7 seconds** while it is enabled, consented and the app
-  process is alive; Euterpe skips duplicate Note writes until the track/text/style changes
-  (and refreshes at least every 6 hours). This is an in-process loop, not a persistent
-  foreground service surviving process death. The idle GIF/mode descriptions explain when each
-  fallback applies.
+  process is alive; Euterpe skips duplicate Note writes until the track/text/style/username
+  changes (and refreshes at least every 6 hours); automatic idle runs fall back to text when no
+  ephemeral idle GIF is available. This is an in-process loop, not a persistent foreground
+  service surviving process death. The idle GIF/mode descriptions explain when each fallback
+  applies.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
