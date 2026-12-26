@@ -19,7 +19,8 @@ object PluginLogSanitizer {
     private val assignmentPattern = Regex(
         "(?i)\\b(note_id|item_id|user_id|target_user_id|username|user_name|target_username|" +
             "thread_id|sessionid|ds_user_id|ig_auth|authorization|cookie|set-cookie|password|" +
-            "token|access_token|x-ig-[a-z0-9-]+|ig-u-[a-z0-9-]+)\\s*[=:]\\s*([^\\s,;\\]\\}]+)"
+            "passwd|api_key|apikey|client_secret|secret|credential|credentials|token|" +
+            "access_token|refresh_token|x-ig-[a-z0-9-]+|ig-u-[a-z0-9-]+)\\s*[=:]\\s*([^\\s,;\\]\\}]+)"
     )
     private val bearerPattern = Regex("(?i)\\bBearer\\s+\\S+")
 

@@ -134,6 +134,23 @@ class PluginPermissionEnforcementTest {
     }
 
     @Test
+    fun emptyPermissionsFailClosedOnScopedActions() = runBlocking {
+        val parse = request(
+            "notes.parse",
+            JsonObject(mapOf("scope" to JsonPrimitive("inbox_tray")))
+        )
+        val denied = dispatcher().handle(
+            parse,
+            permissions = PluginPermissions()
+        )
+        assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
+        assertEquals(
+            PluginActionDispatcher.ACTION_NOT_PERMITTED_MESSAGE,
+            denied.getValue("error_message").jsonPrimitive.content
+        )
+    }
+
+    @Test
     fun foregroundOnlyPluginIsBlockedWhenAppIsInBackground() = runBlocking {
         val background = AppForegroundState(initial = false)
         val logRequest = request(

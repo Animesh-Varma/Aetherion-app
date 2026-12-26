@@ -43,16 +43,16 @@ class PluginActionDispatcher(
     private val logSink: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     },
-    private val foregroundState: AppForegroundState = AppForegroundState(initial = true)
+    private val foregroundState: AppForegroundState
 ) {
     suspend fun handle(
         request: PluginActionRequest,
+        permissions: PluginPermissions,
         approval: PluginRunApproval? = null,
-        hostLog: (String) -> Unit = {},
-        permissions: PluginPermissions? = null
+        hostLog: (String) -> Unit = {}
     ): JsonObject {
         val action = request.action
-        if (permissions != null && !permissions.backgroundWork && !foregroundState.isForeground()) {
+        if (!permissions.backgroundWork && !foregroundState.isForeground()) {
             return PluginJson.failedResponse(request.requestId, FOREGROUND_ONLY_MESSAGE)
         }
         if (action == ACTION_LOG_INFO || action == ACTION_LOG_ERROR) {
@@ -65,7 +65,10 @@ class PluginActionDispatcher(
             return PluginJson.successResponse(request.requestId)
         }
 
-        if (permissions != null && !isActionPermitted(action, request.payload, permissions)) {
+        if (action !in SUPPORTED_HOST_ACTIONS) {
+            return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+        }
+        if (!isActionPermitted(action, request.payload, permissions)) {
             return PluginJson.failedResponse(request.requestId, ACTION_NOT_PERMITTED_MESSAGE)
         }
 
@@ -263,5 +266,7 @@ class PluginActionDispatcher(
             NotesActionRegistry.CREATE,
             NotesActionRegistry.DELETE
         )
+        val SUPPORTED_HOST_ACTIONS = PROFILE_READ_ACTIONS + SUPPORTED_NOTES_ACTIONS +
+            setOf(ACTION_NOTES_FIND_MUSIC, ACTION_NET_GET_JSON)
     }
 }

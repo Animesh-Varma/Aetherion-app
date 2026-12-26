@@ -390,6 +390,21 @@ class PluginSafetyTest {
     }
 
     @Test
+    fun sanitizerRedactsApiKeysSecretsAndCredentials() {
+        val raw = "api_key=syntheticShortKey client_secret:abc123 secret=xyz789 " +
+            "password=pw123 credential=cred123 refresh_token=rt456 apikey=shortKey"
+        val sanitized = PluginLogSanitizer.sanitize(raw)
+        listOf(
+            "syntheticShortKey", "abc123", "xyz789", "pw123", "cred123", "rt456", "shortKey"
+        ).forEach { value ->
+            assertFalse("leaked $value", sanitized.contains(value))
+        }
+        assertTrue(sanitized.contains("api_key=<redacted>"))
+        assertTrue(sanitized.contains("client_secret=<redacted>"))
+        assertTrue(sanitized.contains("refresh_token=<redacted>"))
+    }
+
+    @Test
     fun resultSummaryNeverIncludesRawNoteTextIdsTokensOrUsers() {
         val rawResult = JsonObject(
             mapOf(

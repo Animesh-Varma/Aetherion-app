@@ -269,34 +269,21 @@ class PluginsViewModel @Inject constructor(
         val current = _state.value
         if (current.running) return
         val descriptor = current.plugins.firstOrNull { it.id == pluginId } ?: return
-        if (descriptor.isUnofficial) {
-            if (descriptor.id !in current.enabledPluginIds) {
-                // Never import/execute a disabled custom plugin: ask to enable it first.
-                synchronized(lock) {
-                    _state.value = _state.value.copy(
-                        pendingConsent = PendingPluginConsent(
-                            descriptor = descriptor,
-                            action = PluginConsentAction.ENABLE,
-                            permissionsExpanded = consentExpanded(descriptor),
-                            openAfterConfirm = true
-                        )
+        if (descriptor.id !in current.enabledPluginIds) {
+            // Settings/loadUi may import plugin code; require enable consent first.
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    pendingConsent = PendingPluginConsent(
+                        descriptor = descriptor,
+                        action = PluginConsentAction.ENABLE,
+                        permissionsExpanded = consentExpanded(descriptor),
+                        openAfterConfirm = true
                     )
-                }
-                return
+                )
             }
-            if (consentRequired(descriptor)) {
-                synchronized(lock) {
-                    _state.value = _state.value.copy(
-                        pendingConsent = PendingPluginConsent(
-                            descriptor = descriptor,
-                            action = PluginConsentAction.OPEN,
-                            permissionsExpanded = consentExpanded(descriptor)
-                        )
-                    )
-                }
-                return
-            }
-        } else if (descriptor.id in current.enabledPluginIds && consentRequired(descriptor)) {
+            return
+        }
+        if (consentRequired(descriptor)) {
             synchronized(lock) {
                 _state.value = _state.value.copy(
                     pendingConsent = PendingPluginConsent(
@@ -311,13 +298,32 @@ class PluginsViewModel @Inject constructor(
         openPluginInternal(descriptor)
     }
 
+    private sealed interface PluginLoadOutcome {
+        data class Loaded(
+            val schema: PluginUiSchema,
+            val persisted: Map<String, JsonElement>,
+            val initial: Map<String, JsonElement>
+        ) : PluginLoadOutcome
+
+        data class Failed(val message: String) : PluginLoadOutcome
+
+        data object StaleConsent : PluginLoadOutcome
+    }
+
+    private fun verifyUnofficialConsentOnDisk(descriptor: PluginDescriptor): Boolean {
+        val currentHash = pluginFiles.customFileHash(descriptor.module) ?: return false
+        val path = pluginFiles.customFilePath(descriptor.module)?.absolutePath ?: return false
+        val currentPermissions = PluginRuntime.inspectPluginFile(context, path) ?: return false
+        val grant = synchronized(lock) { unofficialSessionConsent[descriptor.module] } ?: return false
+        return grant.hash == currentHash &&
+            grant.permissions.signature() == currentPermissions.signature() &&
+            descriptor.hash == currentHash &&
+            descriptor.permissions.signature() == currentPermissions.signature()
+    }
+
     private fun openPluginInternal(descriptor: PluginDescriptor) {
         val current = _state.value
-        if (descriptor.isUnofficial &&
-            (descriptor.id !in current.enabledPluginIds || consentRequired(descriptor))
-        ) {
-            return
-        }
+        if (descriptor.id !in current.enabledPluginIds || consentRequired(descriptor)) return
         if (current.loadedPluginId == descriptor.id && current.schema != null) {
             synchronized(lock) {
                 _state.value = current.copy(
@@ -351,34 +357,58 @@ class PluginsViewModel @Inject constructor(
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
+                    if (!descriptor.permissions.backgroundWork && !appForegroundState.isForeground()) {
+                        return@runCatching PluginLoadOutcome.Failed(
+                            "This plugin is foreground-only. Return to Aetherion to open it."
+                        )
+                    }
+                    if (descriptor.isUnofficial && !verifyUnofficialConsentOnDisk(descriptor)) {
+                        return@runCatching PluginLoadOutcome.StaleConsent
+                    }
                     val schema = PluginRuntime.loadUi(context, descriptor.module)
                     val persisted = loadPersisted(descriptor, schema)
                     val initial = PluginJson.optionsPayload(schema, persisted, emptyMap()).toMap()
-                    Triple(schema, persisted, initial)
+                    PluginLoadOutcome.Loaded(schema, persisted, initial)
+                }.getOrElse { throwable ->
+                    PluginLoadOutcome.Failed(
+                        PluginLogSanitizer.sanitize(
+                            throwable.message ?: "Unable to load plugin."
+                        ).ifBlank { "Unable to load plugin." }
+                    )
                 }
             }
-            loaded.onSuccess { (schema, persisted, initial) ->
-                synchronized(lock) {
+            if (_state.value.selectedPluginId != descriptor.id) return@launch
+            when (loaded) {
+                is PluginLoadOutcome.Loaded -> synchronized(lock) {
                     if (_state.value.selectedPluginId != descriptor.id) return@launch
                     _state.value = _state.value.copy(
-                        schema = schema,
-                        values = initial,
-                        persistedValues = persisted,
+                        schema = loaded.schema,
+                        values = loaded.initial,
+                        persistedValues = loaded.persisted,
                         loadingSchema = false,
                         loadedPluginId = descriptor.id,
                         errorMessage = null
                     )
                 }
-            }.onFailure { throwable ->
-                val message = PluginLogSanitizer.sanitize(
-                    throwable.message ?: "Unable to load plugin."
-                ).ifBlank { "Unable to load plugin." }
-                synchronized(lock) {
+                is PluginLoadOutcome.StaleConsent -> {
+                    disablePlugin(descriptor)
+                    synchronized(lock) {
+                        if (_state.value.selectedPluginId == descriptor.id) {
+                            _state.value = _state.value.copy(
+                                loadingSchema = false,
+                                schema = null,
+                                errorMessage = "Plugin changed on disk. Review and enable it again."
+                            )
+                        }
+                    }
+                    loadPlugins()
+                }
+                is PluginLoadOutcome.Failed -> synchronized(lock) {
                     if (_state.value.selectedPluginId != descriptor.id) return@launch
                     _state.value = _state.value.copy(
                         loadingSchema = false,
                         schema = null,
-                        errorMessage = message
+                        errorMessage = loaded.message
                     )
                 }
             }
@@ -1046,15 +1076,21 @@ class PluginsViewModel @Inject constructor(
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (descriptor.isUnofficial) {
-                        val currentHash = pluginFiles.customFileHash(descriptor.module)
-                        val expectedHash = unofficialSessionConsent[descriptor.module]?.hash
-                        if (expectedHash == null || currentHash != expectedHash) {
-                            unofficialSessionConsent.remove(descriptor.module)
-                            throw IllegalStateException(
-                                "Plugin file changed on disk. Disable and re-enable it to review it again."
-                            )
-                        }
+                    if (!descriptor.permissions.backgroundWork && !appForegroundState.isForeground()) {
+                        throw IllegalStateException(
+                            "This plugin is foreground-only. Return to Aetherion to run it."
+                        )
+                    }
+                    if (descriptor.isUnofficial && !verifyUnofficialConsentOnDisk(descriptor)) {
+                        synchronized(lock) { unofficialSessionConsent.remove(descriptor.module) }
+                        throw IllegalStateException(
+                            "Plugin file changed on disk. Disable and re-enable it to review it again."
+                        )
+                    }
+                    if (!descriptor.permissions.backgroundWork && !appForegroundState.isForeground()) {
+                        throw IllegalStateException(
+                            "This plugin is foreground-only. Return to Aetherion to run it."
+                        )
                     }
                     PluginRuntime.runPlugin(
                         context = context,

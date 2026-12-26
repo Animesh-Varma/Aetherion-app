@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
+
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
@@ -57,7 +59,8 @@ class PluginActionDispatcherTest {
         )
         return PluginActionDispatcher(
             handler = NotesActionHandler(client),
-            logSink = logSink
+            logSink = logSink,
+            foregroundState = AppForegroundState(initial = true)
         )
     }
 
@@ -92,7 +95,8 @@ class PluginActionDispatcherTest {
                     )
                 )
             ),
-            approval = PluginRunApproval.None
+            approval = PluginRunApproval.None,
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("req-parse", response.getValue("request_id").jsonPrimitive.content)
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
@@ -120,18 +124,24 @@ class PluginActionDispatcherTest {
             payload = JsonObject(mapOf("text" to JsonPrimitive("synthetic text")))
         )
 
-        val denied = dispatcher.handle(request, approval = PluginRunApproval.None)
+        val denied = dispatcher.handle(request, approval = PluginRunApproval.None,
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
         assertTrue(
             denied.getValue("error_message").jsonPrimitive.content.contains("approval")
         )
         assertTrue(transport.calls.isEmpty())
 
-        val deniedExplicit = dispatcher.handle(request, approval = PluginRunApproval(approved = false))
+        val deniedExplicit = dispatcher.handle(request, approval = PluginRunApproval(approved = false),
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("FAILED", deniedExplicit.getValue("status").jsonPrimitive.content)
         assertTrue(transport.calls.isEmpty())
 
-        val allowed = dispatcher.handle(request, approval = PluginRunApproval(approved = true))
+        val allowed = dispatcher.handle(request, approval = PluginRunApproval(approved = true),
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("SUCCESS", allowed.getValue("status").jsonPrimitive.content)
         assertEquals(
             "item-synthetic-1",
@@ -168,11 +178,15 @@ class PluginActionDispatcherTest {
             actionType = "READ",
             payload = JsonObject(mapOf("note_id" to JsonPrimitive("item-synthetic-1")))
         )
-        val denied = dispatcher.handle(deleteRequest, approval = PluginRunApproval.None)
+        val denied = dispatcher.handle(deleteRequest, approval = PluginRunApproval.None,
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
         assertTrue(transport.calls.isEmpty())
 
-        val deleted = dispatcher.handle(deleteRequest, approval = PluginRunApproval(approved = true))
+        val deleted = dispatcher.handle(deleteRequest, approval = PluginRunApproval(approved = true),
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("SUCCESS", deleted.getValue("status").jsonPrimitive.content)
         assertTrue(
             deleted.getValue("data").jsonObject.getValue("deleted_item_id")
@@ -186,7 +200,9 @@ class PluginActionDispatcherTest {
             actionType = "READ",
             payload = JsonObject(mapOf("scope" to JsonPrimitive("inbox_tray")))
         )
-        val rateLimited = dispatcher.handle(parseRequest)
+        val rateLimited = dispatcher.handle(parseRequest,
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("FAILED", rateLimited.getValue("status").jsonPrimitive.content)
         assertTrue(
             rateLimited.getValue("error_message").jsonPrimitive.content.contains("rate-limited")
@@ -212,7 +228,9 @@ class PluginActionDispatcherTest {
                 )
             )
         )
-        val response = dispatcher.handle(request, hostLog = { line -> hostLines += line })
+        val response = dispatcher.handle(request, hostLog = { line -> hostLines += line },
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         assertEquals(1, sinkLines.size)
         assertEquals(1, hostLines.size)
@@ -228,7 +246,8 @@ class PluginActionDispatcherTest {
                 "misc.log_error",
                 "WRITE",
                 JsonObject(mapOf("message" to JsonPrimitive("short error status")))
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("SUCCESS", errorResponse.getValue("status").jsonPrimitive.content)
         assertEquals(2, sinkLines.size)
@@ -253,7 +272,8 @@ class PluginActionDispatcherTest {
                     )
                 )
             ),
-            approval = PluginRunApproval(approved = true)
+            approval = PluginRunApproval(approved = true),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertEquals(
@@ -280,7 +300,8 @@ class PluginActionDispatcherTest {
                 "notes.parse",
                 "READ",
                 JsonObject(mapOf("scope" to JsonPrimitive("inbox_tray")))
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertTrue(

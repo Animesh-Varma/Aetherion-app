@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
+
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
@@ -71,12 +73,14 @@ class PreWriteActivityOrderTest {
         val dispatcher = PluginActionDispatcher(
             handler = NotesActionHandler(notesClient),
             preWriteActivity = RecordingActivity(events, listOf("Checked feed", "Composer ready.")),
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
         val response = dispatcher.handle(
             request("notes.create", JsonObject(mapOf("text" to JsonPrimitive("synthetic")))),
             approval = PluginRunApproval(approved = true),
-            hostLog = { hostLogs += it }
+            hostLog = { hostLogs += it },
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("SUCCESS", response.getValue("status").toString().trim('"'))
         assertEquals(listOf("activity", "create"), events)
@@ -96,18 +100,21 @@ class PreWriteActivityOrderTest {
         val dispatcher = PluginActionDispatcher(
             handler = NotesActionHandler(notesClient),
             preWriteActivity = RecordingActivity(events, listOf("should not run")),
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
         val denied = dispatcher.handle(
             request("notes.create", JsonObject(mapOf("text" to JsonPrimitive("synthetic")))),
-            approval = PluginRunApproval.None
+            approval = PluginRunApproval.None,
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", denied.getValue("status").toString().trim('"'))
         assertTrue(events.isEmpty())
         assertEquals(0, transport.calls)
 
         val unknown = dispatcher.handle(
-            request("profile.get", JsonObject(mapOf("username" to JsonPrimitive("synthetic_user"))))
+            request("profile.get", JsonObject(mapOf("username" to JsonPrimitive("synthetic_user")))),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", unknown.getValue("status").toString().trim('"'))
         assertFalse(events.contains("activity"))

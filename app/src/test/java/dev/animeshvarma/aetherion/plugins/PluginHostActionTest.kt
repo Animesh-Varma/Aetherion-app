@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
+
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalJsonHttpResponse
 import dev.animeshvarma.aetherion.network.ExternalJsonTransport
@@ -92,9 +94,12 @@ class PluginHostActionTest {
         val dispatcher = PluginActionDispatcher(
             handler = NotesActionHandler(notesClient()),
             notesPickerClient = picker,
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
-        val response = dispatcher.handle(request("notes.find_music", mapOf("query" to "Synthetic Song")))
+        val response = dispatcher.handle(request("notes.find_music", mapOf("query" to "Synthetic Song")),
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         val music = response.getValue("data").jsonObject.getValue("music").jsonObject
         assertEquals("asset-1", music.getValue("audio_asset_id").jsonPrimitive.content)
@@ -115,9 +120,12 @@ class PluginHostActionTest {
         val dispatcher = PluginActionDispatcher(
             handler = NotesActionHandler(notesClient()),
             notesPickerClient = picker,
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
-        val blank = dispatcher.handle(request("notes.find_music", mapOf("query" to "   ")))
+        val blank = dispatcher.handle(request("notes.find_music", mapOf("query" to "   ")),
+            permissions = ALL_TEST_PERMISSIONS
+        )
         assertEquals("FAILED", blank.getValue("status").jsonPrimitive.content)
         assertFalse(blank.getValue("error_message").jsonPrimitive.content.contains("Synthetic"))
     }
@@ -135,13 +143,15 @@ class PluginHostActionTest {
         val dispatcher = PluginActionDispatcher(
             handler = NotesActionHandler(notesClient()),
             externalJsonClient = ExternalJsonClient(transport),
-            logSink = { logs += it }
+            logSink = { logs += it },
+            foregroundState = AppForegroundState(initial = true)
         )
         val response = dispatcher.handle(
             request(
                 "net.get_json",
                 mapOf("url" to "https://ws.audioscrobbler.com/2.0/?method=ping&api_key=synthetic-secret")
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         assertTrue(response.getValue("data").jsonObject.containsKey("json"))
@@ -151,7 +161,8 @@ class PluginHostActionTest {
         assertFalse(logs.toString().contains("synthetic-secret"))
 
         val blocked = dispatcher.handle(
-            request("net.get_json", mapOf("url" to "https://example.com/steal"))
+            request("net.get_json", mapOf("url" to "https://example.com/steal")),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", blocked.getValue("status").jsonPrimitive.content)
         assertEquals(1, urls.size)

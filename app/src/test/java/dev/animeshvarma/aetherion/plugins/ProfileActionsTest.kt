@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
+
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesActionRequest
 import dev.animeshvarma.aetherion.notes.NotesActionRegistry
@@ -99,7 +101,8 @@ class ProfileActionsTest {
         val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
         val response = dispatcher.handle(
             request(
@@ -108,7 +111,8 @@ class ProfileActionsTest {
                 actionType = "WRITE",
                 payload = JsonObject(mapOf("username" to JsonPrimitive("synthetic_user")))
             ),
-            approval = PluginRunApproval.None
+            approval = PluginRunApproval.None,
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         val profile = response.getValue("data").jsonObject.getValue("profile").jsonObject
@@ -123,7 +127,8 @@ class ProfileActionsTest {
         val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
-            logSink = {}
+            logSink = {},
+            foregroundState = AppForegroundState(initial = true)
         )
         val response = dispatcher.handle(
             request(
@@ -131,7 +136,8 @@ class ProfileActionsTest {
                 action = "profile.get",
                 actionType = "READ",
                 payload = JsonObject(mapOf("username" to JsonPrimitive("bad name")))
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertEquals(
@@ -143,14 +149,17 @@ class ProfileActionsTest {
 
     @Test
     fun profileActionsFailUnsupportedWithoutClient() = runBlocking {
-        val dispatcher = PluginActionDispatcher(handler = notesHandler(), logSink = {})
+        val dispatcher = PluginActionDispatcher(handler = notesHandler(), logSink = {},
+            foregroundState = AppForegroundState(initial = true)
+        )
         val response = dispatcher.handle(
             request(
                 requestId = "req-no-client",
                 action = "profile.get",
                 actionType = "READ",
                 payload = JsonObject(mapOf("username" to JsonPrimitive("synthetic_user")))
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("FAILED", response.getValue("status").jsonPrimitive.content)
         assertEquals(
@@ -165,7 +174,8 @@ class ProfileActionsTest {
         val dispatcher = PluginActionDispatcher(
             handler = notesHandler(),
             profileClient = ProfileViewClient(FakeTransport()),
-            logSink = { sink += it }
+            logSink = { sink += it },
+            foregroundState = AppForegroundState(initial = true)
         )
         val response = dispatcher.handle(
             request(
@@ -173,7 +183,8 @@ class ProfileActionsTest {
                 action = "info.get_profile_id",
                 actionType = "WRITE",
                 payload = JsonObject(mapOf("username" to JsonPrimitive("synthetic_user")))
-            )
+            ),
+            permissions = ALL_TEST_PERMISSIONS
         )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         assertEquals(
