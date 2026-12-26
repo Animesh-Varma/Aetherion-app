@@ -86,8 +86,9 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     scopes requires fresh consent. For custom plugins the host enforces the consented scope
     snapshot, not live self-reported scopes. Dynamic/non-literal `PLUGIN_PERMISSIONS` is
     rejected.
-  - Disabling or deleting a plugin revokes its consent/grant and removes its stored secrets
-    and saved settings. Last.fm API keys use encrypted storage backed by Android Keystore
+  - Disabling a plugin revokes its consent/grant and removes its stored secrets; deleting it
+    also clears its saved settings (built-ins can be hidden/restored as above). Last.fm API
+    keys use encrypted storage backed by Android Keystore
     (AES-GCM), excluded from backup; declared secret fields are masked. Obvious credential
     field names that are not declared as secrets are masked and never persisted in plain
     preferences.
