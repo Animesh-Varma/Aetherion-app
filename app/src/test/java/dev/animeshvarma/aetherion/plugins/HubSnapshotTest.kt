@@ -46,7 +46,7 @@ class HubSnapshotTest {
     fun hubEntryValidationRequiresMatchingHashVersionAndReviewFlags() {
         val manifest = PluginManifest(
             id = "euterpe",
-            module = "plugins.euterpe",
+            module = "custom.euterpe",
             title = "Euterpe",
             version = "0.0.1",
             publisher = "Animesh Varma",
@@ -66,5 +66,6 @@ class HubSnapshotTest {
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(source = "included")))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(hubReviewed = false)))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(version = "0.0.3")))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(module = "custom.other")))
     }
 }

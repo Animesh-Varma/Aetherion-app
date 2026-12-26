@@ -169,7 +169,14 @@ class BloksLoginOrchestrator(
         val nonce = deviceFingerprint.challengeNonce
         var attestHeader: String? = null
         if (nonce.isNotBlank()) {
-            attestHeader = runCatching { apiClient.buildAttestHeader(nonce) }.getOrNull()
+            attestHeader = try {
+                apiClient.buildAttestHeader(nonce)
+            } catch (_: Exception) {
+                observer.step(LoginStep.ATTEST, StepStatus.FAILED, "attestation signing failed")
+                throw AuthFailedException(
+                    "Android Keystore attestation signing failed, so login was stopped."
+                )
+            }
         }
         if (attestHeader != null) {
             observer.log(TerminalLevel.GOOD, "attestation header generated")

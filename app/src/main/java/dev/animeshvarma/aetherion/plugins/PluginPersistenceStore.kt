@@ -17,7 +17,7 @@ interface PluginKeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
     fun remove(key: String)
-    fun allKeys(): Set<String> = emptySet()
+    fun allKeys(): Set<String>
 }
 
 class SharedPreferencesPluginStore(
@@ -37,6 +37,8 @@ class SharedPreferencesPluginStore(
     override fun remove(key: String) {
         prefs.edit().remove(key).apply()
     }
+
+    override fun allKeys(): Set<String> = prefs.all.keys.toSet()
 
     companion object {
         const val PREFS_NAME = "aetherion_plugins"

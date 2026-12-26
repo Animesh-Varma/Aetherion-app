@@ -85,7 +85,7 @@ object HubSnapshotPolicy {
         if (!PluginManifestRepository.validManifest(manifest) ||
             manifest.source != "hub" ||
             !manifest.hubReviewed ||
-            !manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)
+            manifest.module != "custom.${manifest.id}"
         ) {
             return "This Hub entry cannot be installed as a separate plugin."
         }
@@ -117,6 +117,7 @@ object HubSnapshotPolicy {
             manifest.version == entry.version &&
             manifest.source == "hub" &&
             manifest.hubReviewed &&
+            manifest.module == "custom.${manifest.id}" &&
             manifest.hash.equals(entry.hash, ignoreCase = true) &&
             PluginManifestRepository.validManifest(manifest)
 
