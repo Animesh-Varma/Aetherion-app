@@ -26,6 +26,7 @@ class BundledPluginManifestTest {
         for (plugin in manifest.plugins) {
             assertTrue("built-in source", plugin.source == "built-in")
             assertFalse("built-ins are not hub-reviewed", plugin.hubReviewed)
+            assertFalse("built-ins are foreground-only", plugin.permissions.backgroundWork)
             assertEquals("Animesh Varma", plugin.publisher)
             assertEquals(plugin.module, "plugins.${plugin.id}")
             val file = File("src/main/python/plugins/${plugin.id}.py")
@@ -41,6 +42,7 @@ class BundledPluginManifestTest {
         assertTrue(euterpe.description.contains("Last.fm"))
         assertEquals(listOf("notes.read", "notes.create"), euterpe.permissions.actions)
         assertEquals(listOf("ws.audioscrobbler.com"), euterpe.permissions.networkDomains)
+        assertFalse("Euterpe is foreground-only", euterpe.permissions.backgroundWork)
         assertTrue(euterpe.permissions.storage)
         assertEquals(listOf("api_key"), euterpe.permissions.secrets)
     }

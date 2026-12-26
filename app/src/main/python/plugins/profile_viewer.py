@@ -21,6 +21,7 @@ PLUGIN_PERMISSIONS = {
     "network_domains": [],
     "storage": False,
     "secrets": [],
+    "background_work": False,
 }
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9._]{1,30}$")

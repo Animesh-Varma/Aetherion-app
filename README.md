@@ -73,8 +73,12 @@ The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen)
     unchanged; brand-new Hub installs always require consent and any update that expands
     permissions re-prompts. Unofficial/custom plugins never offer that opt-out.
   - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
-    `profile.read`) and exact HTTPS network domains (`net.get_json`). Per-run write approval
-    is separate and still required for notes writes.
+    `profile.read`) and exact HTTPS network domains (`net.get_json`). `background_work` is an
+    explicit boolean scope (default `false`): without it, plugin runs and host actions are
+    blocked whenever Aetherion is not in the foreground. `background_work: true` is shown in
+    the consent sheet as a background-work request. No background scheduler/daemon exists in
+    this build; the scope gates host actions and plugin runs when Aetherion is not foreground.
+    Per-run write approval is separate and still required for notes writes.
   - Discovery and import inspection never execute custom plugin code: module names come from
     file listing, and scopes are read statically from the literal `PLUGIN_PERMISSIONS` in a
     `.py` file with top-level `build_ui()`/`run()` definitions. A custom module is imported

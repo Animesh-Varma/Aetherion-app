@@ -56,6 +56,12 @@ class PluginConsentPolicyTest {
                 base.copy(storage = true).copy(actions = listOf("profile.read"))
             )
         )
+        assertTrue(
+            PluginConsentPolicy.unofficialExpanded(
+                grant,
+                base.copy(backgroundWork = true)
+            )
+        )
     }
 
     @Test

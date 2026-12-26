@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalJsonHttpResponse
 import dev.animeshvarma.aetherion.network.ExternalJsonTransport
@@ -36,7 +37,10 @@ class PluginPermissionEnforcementTest {
         }
     }
 
-    private fun dispatcher(network: FakeExternalTransport = FakeExternalTransport()): PluginActionDispatcher {
+    private fun dispatcher(
+        network: FakeExternalTransport = FakeExternalTransport(),
+        foregroundState: AppForegroundState = AppForegroundState(initial = true)
+    ): PluginActionDispatcher {
         val client = NotesClient(
             transport = NoopNotesTransport(),
             selfUserIdProvider = { "1001" },
@@ -44,7 +48,9 @@ class PluginPermissionEnforcementTest {
         )
         return PluginActionDispatcher(
             handler = NotesActionHandler(client),
-            externalJsonClient = ExternalJsonClient(network)
+            externalJsonClient = ExternalJsonClient(network),
+            logSink = {},
+            foregroundState = foregroundState
         )
     }
 
@@ -125,5 +131,37 @@ class PluginPermissionEnforcementTest {
             permissions = PluginPermissions(networkDomains = listOf("ws.audioscrobbler.com"))
         )
         assertFalse(deniedHttp.getValue("status").jsonPrimitive.content == "SUCCESS")
+    }
+
+    @Test
+    fun foregroundOnlyPluginIsBlockedWhenAppIsInBackground() = runBlocking {
+        val background = AppForegroundState(initial = false)
+        val logRequest = request(
+            PluginActionDispatcher.ACTION_LOG_INFO,
+            JsonObject(mapOf("message" to JsonPrimitive("synthetic status")))
+        )
+        val denied = dispatcher(foregroundState = background).handle(
+            logRequest,
+            permissions = PluginPermissions(actions = listOf("profile.read"))
+        )
+        assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
+        assertEquals(
+            PluginActionDispatcher.FOREGROUND_ONLY_MESSAGE,
+            denied.getValue("error_message").jsonPrimitive.content
+        )
+
+        background.setForeground(true)
+        val allowed = dispatcher(foregroundState = background).handle(
+            logRequest,
+            permissions = PluginPermissions(actions = listOf("profile.read"))
+        )
+        assertEquals("SUCCESS", allowed.getValue("status").jsonPrimitive.content)
+
+        background.setForeground(false)
+        val backgroundAllowed = dispatcher(foregroundState = background).handle(
+            logRequest,
+            permissions = PluginPermissions(backgroundWork = true)
+        )
+        assertEquals("SUCCESS", backgroundAllowed.getValue("status").jsonPrimitive.content)
     }
 }

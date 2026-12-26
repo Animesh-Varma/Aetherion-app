@@ -17,7 +17,8 @@ data class PluginPermissions(
     val actions: List<String> = emptyList(),
     @SerialName("network_domains") val networkDomains: List<String> = emptyList(),
     val storage: Boolean = false,
-    val secrets: List<String> = emptyList()
+    val secrets: List<String> = emptyList(),
+    @SerialName("background_work") val backgroundWork: Boolean = false
 ) {
     fun signature(): String = buildString {
         append(actions.map { it.lowercase() }.distinct().sorted().joinToString(","))
@@ -27,6 +28,8 @@ data class PluginPermissions(
         append(storage)
         append('|')
         append(secrets.distinct().sorted().joinToString(","))
+        append('|')
+        append(backgroundWork)
     }
 
     fun expandedFrom(previous: PluginPermissions): Boolean {
@@ -36,7 +39,8 @@ data class PluginPermissions(
         return actions.any { it.lowercase() !in oldActions } ||
             networkDomains.any { it.lowercase() !in oldDomains } ||
             secrets.any { it !in oldSecrets } ||
-            (storage && !previous.storage)
+            (storage && !previous.storage) ||
+            (backgroundWork && !previous.backgroundWork)
     }
 }
 

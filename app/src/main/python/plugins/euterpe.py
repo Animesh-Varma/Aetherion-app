@@ -23,6 +23,7 @@ PLUGIN_PERMISSIONS = {
     "network_domains": ["ws.audioscrobbler.com"],
     "storage": True,
     "secrets": ["api_key"],
+    "background_work": False,
 }
 PLUGIN_CONFIRM_RUN = True
 PLUGIN_CONFIRM_TITLE = "Update your note?"

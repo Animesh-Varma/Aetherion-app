@@ -6,6 +6,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ComposerActivity
 import dev.animeshvarma.aetherion.network.ComposerActivityApi
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
@@ -38,6 +39,10 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object PluginsModule {
+
+    @Provides
+    @Singleton
+    fun provideAppForegroundState(): AppForegroundState = AppForegroundState()
 
     @Provides
     @Singleton
@@ -141,7 +146,8 @@ object PluginsModule {
         notesPickerClient: NotesPickerClient,
         externalJsonClient: ExternalJsonClient,
         profileViewClient: ProfileViewClient,
-        preWriteActivity: PreWriteActivity
+        preWriteActivity: PreWriteActivity,
+        appForegroundState: AppForegroundState
     ): PluginActionDispatcher {
         val notesHandler = NotesActionHandler(
             client = notesClient,
@@ -152,7 +158,8 @@ object PluginsModule {
             profileClient = profileViewClient,
             preWriteActivity = preWriteActivity,
             notesPickerClient = notesPickerClient,
-            externalJsonClient = externalJsonClient
+            externalJsonClient = externalJsonClient,
+            foregroundState = appForegroundState
         )
     }
 }

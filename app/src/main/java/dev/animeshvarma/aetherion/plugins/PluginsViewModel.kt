@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.SessionWarmUp
 import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
@@ -105,7 +106,8 @@ class PluginsViewModel @Inject constructor(
     private val sessionWarmUp: SessionWarmUp,
     private val notesPickerClient: NotesPickerClient,
     private val hubRepository: PluginHubRepository,
-    private val pluginFiles: PluginFiles
+    private val pluginFiles: PluginFiles,
+    private val appForegroundState: AppForegroundState
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PluginsUiState())
@@ -1002,6 +1004,16 @@ class PluginsViewModel @Inject constructor(
         val descriptor = selectedDescriptor() ?: return
         if (descriptor.id !in current.enabledPluginIds) return
         if (current.running) return
+        if (!descriptor.permissions.backgroundWork && !appForegroundState.isForeground()) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    resultMessage = null,
+                    resultOk = false,
+                    errorMessage = "This plugin is foreground-only. Return to Aetherion to run it."
+                )
+            }
+            return
+        }
         val grantedPermissions = consentedPermissions(descriptor)
         if (grantedPermissions == null) {
             synchronized(lock) {

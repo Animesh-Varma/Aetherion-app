@@ -67,6 +67,7 @@ def metadata_from_module(module: Any, fallback_name: str = "") -> Dict[str, Any]
             "network_domains": [str(item) for item in raw_permissions.get("network_domains", []) if str(item)],
             "storage": bool(raw_permissions.get("storage", False)),
             "secrets": [str(item) for item in raw_permissions.get("secrets", []) if str(item)],
+            "background_work": bool(raw_permissions.get("background_work", False)),
         }
     for name, key in (
         ("PLUGIN_ACTION_LABEL", "action_label"),

@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.plugins
 
+import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
@@ -41,7 +42,8 @@ class PluginActionDispatcher(
     private val externalJsonClient: ExternalJsonClient? = null,
     private val logSink: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
-    }
+    },
+    private val foregroundState: AppForegroundState = AppForegroundState(initial = true)
 ) {
     suspend fun handle(
         request: PluginActionRequest,
@@ -50,6 +52,9 @@ class PluginActionDispatcher(
         permissions: PluginPermissions? = null
     ): JsonObject {
         val action = request.action
+        if (permissions != null && !permissions.backgroundWork && !foregroundState.isForeground()) {
+            return PluginJson.failedResponse(request.requestId, FOREGROUND_ONLY_MESSAGE)
+        }
         if (action == ACTION_LOG_INFO || action == ACTION_LOG_ERROR) {
             val raw = (request.payload["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val safe = PluginLogSanitizer.sanitize(raw)
@@ -246,6 +251,8 @@ class PluginActionDispatcher(
         const val ACTION_NET_GET_JSON = "net.get_json"
         const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Plugins host yet"
         const val ACTION_NOT_PERMITTED_MESSAGE = "Action is not permitted for this plugin."
+        const val FOREGROUND_ONLY_MESSAGE =
+            "This plugin is foreground-only and cannot act while Aetherion is in the background."
         const val DEFAULT_FAILURE_MESSAGE = "Notes action failed"
         val PROFILE_READ_ACTIONS = setOf(
             ACTION_PROFILE_GET,

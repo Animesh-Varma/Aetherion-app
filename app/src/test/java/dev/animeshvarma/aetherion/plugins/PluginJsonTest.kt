@@ -195,7 +195,8 @@ class PluginJsonTest {
                     "actions": ["notes.read", "notes.create"],
                     "network_domains": ["ws.audioscrobbler.com"],
                     "storage": true,
-                    "secrets": ["api_key"]
+                    "secrets": ["api_key"],
+                    "background_work": false
                   }
                 }
               ]
@@ -207,6 +208,7 @@ class PluginJsonTest {
         assertFalse(manifest.hubReviewed)
         assertEquals(listOf("ws.audioscrobbler.com"), manifest.permissions.networkDomains)
         assertTrue(manifest.permissions.storage)
+        assertFalse(manifest.permissions.backgroundWork)
 
         val base = manifest.permissions
         assertFalse(base.expandedFrom(base))
@@ -214,6 +216,8 @@ class PluginJsonTest {
         assertTrue(base.copy(secrets = base.secrets + "session").expandedFrom(base))
         assertTrue(base.copy(actions = base.actions + "notes.delete").expandedFrom(base))
         assertTrue(base.copy(storage = true).expandedFrom(base.copy(storage = false)))
+        assertTrue(base.copy(backgroundWork = true).expandedFrom(base))
+        assertFalse(base.copy(backgroundWork = true).expandedFrom(base.copy(backgroundWork = true)))
     }
 
     @Test

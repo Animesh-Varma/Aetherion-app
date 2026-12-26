@@ -14,14 +14,15 @@
       "confirm_run": false,
       "confirm_title": "",
       "confirm_message": "",
-      "hash": "3a32c0f8bae2428fc30e39e8021de7287e16a668fae4ebb57ecc138058760b35",
+      "hash": "71aaab608aa18d2a92a1907434f2257fa328fcf78ebe592f0b6bcf77f8a86b99",
       "permissions": {
         "actions": [
           "profile.read"
         ],
         "network_domains": [],
         "storage": false,
-        "secrets": []
+        "secrets": [],
+        "background_work": false
       }
     },
     {
@@ -37,14 +38,15 @@
       "confirm_run": true,
       "confirm_title": "Share this note?",
       "confirm_message": "This replaces your current note on the account.",
-      "hash": "412f1694b490fbdbf752a7a5307ed33572ccd22a9e91a3a22a63a58a3bc0a334",
+      "hash": "325db77b519981b980e562f4251b8686f8e7f480d933e0b45c581c97bccb1dcf",
       "permissions": {
         "actions": [
           "notes.create"
         ],
         "network_domains": [],
         "storage": true,
-        "secrets": []
+        "secrets": [],
+        "background_work": false
       }
     },
     {
@@ -60,7 +62,7 @@
       "confirm_run": true,
       "confirm_title": "Update your note?",
       "confirm_message": "This replaces your current note with your Last.fm activity.",
-      "hash": "86299e1ece8edabbaa30b82b301160bb41f3e3abeac038741b996e602726affb",
+      "hash": "fa26492da04983875f6bf4696d20766a805bdda1cd57f001c9acb81d9656b926",
       "permissions": {
         "actions": [
           "notes.read",
@@ -72,7 +74,8 @@
         "storage": true,
         "secrets": [
           "api_key"
-        ]
+        ],
+        "background_work": false
       }
     }
   ]

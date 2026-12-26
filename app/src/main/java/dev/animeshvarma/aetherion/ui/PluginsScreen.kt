@@ -593,6 +593,19 @@ private fun PluginConsentDialog(
                     )
                 }
                 Text(
+                    text = if (plugin.permissions.backgroundWork) {
+                        "Requests background work: this plugin may run or act while Aetherion is in the background."
+                    } else {
+                        "Foreground only: this plugin cannot run or act while Aetherion is in the background."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (plugin.permissions.backgroundWork) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Text(
                     text = "Plugins run in-process in Aetherion's Python runtime with app permissions; " +
                         "Python plugins are not sandboxed.",
                     style = MaterialTheme.typography.bodySmall
@@ -674,7 +687,12 @@ private fun permissionSummary(permissions: PluginPermissions): String {
     if (permissions.secrets.isNotEmpty()) {
         parts += "Secrets: ${permissions.secrets.joinToString(", ")}"
     }
-    if (parts.isEmpty()) parts += "No host scopes declared"
+    parts += if (permissions.backgroundWork) {
+        "Background work: allowed"
+    } else {
+        "Background work: foreground only"
+    }
+    if (parts.size == 1) parts.add(0, "No host scopes declared")
     return parts.joinToString(" · ")
 }
 

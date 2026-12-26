@@ -24,6 +24,9 @@ class AetherionApplication : Application() {
     @Inject
     lateinit var cronetTransport: CronetTransport
 
+    @Inject
+    lateinit var appForegroundState: AppForegroundState
+
     private val startedActivities = AtomicInteger(0)
     private val initialForegroundSeeded = AtomicBoolean(false)
     private val lastNetwork = AtomicReference<Network?>()
@@ -51,14 +54,22 @@ class AetherionApplication : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 if (startedActivities.incrementAndGet() == 1) {
+                    if (::appForegroundState.isInitialized) {
+                        appForegroundState.setForeground(true)
+                    }
                     if (initialForegroundSeeded.compareAndSet(true, false)) return
                     if (::apiClient.isInitialized) apiClient.onAppForeground()
                 }
             }
 
             override fun onActivityStopped(activity: Activity) {
-                if (startedActivities.decrementAndGet() == 0 && ::apiClient.isInitialized) {
-                    apiClient.onAppBackground()
+                if (startedActivities.decrementAndGet() == 0) {
+                    if (::appForegroundState.isInitialized) {
+                        appForegroundState.setForeground(false)
+                    }
+                    if (::apiClient.isInitialized) {
+                        apiClient.onAppBackground()
+                    }
                 }
             }
 

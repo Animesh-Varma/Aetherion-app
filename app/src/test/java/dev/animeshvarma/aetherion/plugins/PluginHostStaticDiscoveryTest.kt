@@ -45,6 +45,7 @@ class PluginHostStaticDiscoveryTest {
                     "network_domains": ["WS.Audioscrobbler.com"],
                     "storage": True,
                     "secrets": ["api_key"],
+                    "background_work": True,
                 }
                 def build_ui():
                     return {"plugin_title": "x", "plugin_description": "", "settings": {}}
@@ -82,6 +83,7 @@ class PluginHostStaticDiscoveryTest {
             assertTrue("custom module discovered statically", output.contains("custom.side_effect"))
             assertTrue("declared scope parsed", output.contains("\"profile.read\""))
             assertTrue("network host normalized", output.contains("\"ws.audioscrobbler.com\""))
+            assertTrue("background permission parsed", output.contains("\"background_work\": true"))
             assertEquals(false, marker.exists())
 
             // A .pyc staged file must be rejected for static inspection without executing.

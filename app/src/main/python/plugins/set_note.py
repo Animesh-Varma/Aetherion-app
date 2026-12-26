@@ -29,6 +29,7 @@ PLUGIN_PERMISSIONS = {
     "network_domains": [],
     "storage": True,
     "secrets": [],
+    "background_work": False,
 }
 PLUGIN_CONFIRM_RUN = True
 PLUGIN_CONFIRM_TITLE = "Share this note?"
