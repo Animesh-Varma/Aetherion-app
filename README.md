@@ -9,7 +9,7 @@
 >
 > It is **not production-ready**. Protocol behaviour is inferred from observed client traffic and can change without notice. Use it only on a device and test account you own, for security research and protocol analysis, in accordance with applicable platform terms. Read [Known limitations](#known-limitations) before building or running it.
 >
-> **Development after `v0.0.2-poc`:** `master` now ships two user-facing Scripts tab scripts — **View profile** (look up a username and open the profile in an in-app viewer) and **Set note** (share a note with text, audience, and a native music picker). These are not in the published `v0.0.2-poc` APK; they are queued for the next pre-release. Current unit tests: 163.
+> **Development after `v0.0.2-poc`:** `master` now has a **Plugins** manager with **Hub** and **Installed** tabs (the Hub repository is not online yet), per-plugin enable/disable switches, plugin settings pages showing the Python-declared version, and two bundled plugins: **Profile Viewer** and **Set Note**. Set Note now covers text, song search, location search, GIF search, color styles, audience and comments, and injects real read-only composer activity before sharing. These are not in the published `v0.0.2-poc` APK; they are queued for the next pre-release. Current unit tests: 173.
 
 [![Version](https://img.shields.io/badge/Version-v0.0.2--poc-blue?style=flat-square&logo=android)](#)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)](LICENSE)
@@ -58,6 +58,8 @@ device, with unit tests in this repository:
   host, requires per-run approval for write actions, and shows logs/results.
 - **Unit tests** — 146 tests covering login parsing/payloads, attestation, Notes parsing,
   warm-up sequencing, scripts schema/transport/persistence, and header/crypto utilities.
+  (`master` after `v0.0.2-poc` now has 173 tests covering the Plugins manager, pickers, and
+  composer activity.)
 
 What was **not** verified broadly: behaviour across other devices, Android versions, regions,
 accounts, or network conditions; all Notes variants (for example every custom emoji/theme
@@ -74,16 +76,16 @@ Aetherion-app (this repository)
 │  ├─ Native login flow + Android Keystore attestation
 │  ├─ Cronet first-party transport + OkHttp/Retrofit stack
 │  ├─ Native Notes API, payload builders, picker helpers, warm-up
-│  ├─ Scripts runtime + approval gate + persistence
+│  ├─ Plugins manager (Hub + Installed, enable/disable, settings) + approval gate
 │  └─ Embedded Python 3.14 runtime (Chaquopy 17.2)
 │
 ├─ Aetherion-SDK (vendored snapshot under app/src/main/python/aetherion/)
 │  ├─ Typed action contract (READ / WRITE)
-│  ├─ UI schema builder (fields, dropdowns, music picker, persistent values)
-│  └─ Notes/profile modules + script contract
+│  ├─ UI schema builder (fields, pickers, styles, persistent values)
+│  └─ Notes/profile modules + plugin metadata/contract + plugin compile CLI
 │
-└─ Scripts (app/src/main/python/scripts/)
-   └─ Allowlisted Python scripts: profile_viewer.py, set_note.py
+└─ Plugins (app/src/main/python/plugins/)
+   └─ Bundled Python plugins: profile_viewer.py, set_note.py
 ```
 
 - **`Aetherion-app` (this repository):** the Android host. It owns device telemetry, login,
@@ -93,8 +95,9 @@ Aetherion-app (this repository)
   the Python SDK and action contract. A snapshot is bundled into the app at build time; the SDK
   validates and builds action envelopes, while the Kotlin host is authoritative for permissions,
   approvals, and execution.
-- **`Aetherion-Hub` (planned):** the future plugin registry/ecosystem layer. Not part of this
-  PoC release.
+- **`Aetherion-Hub` (not online yet):** the planned plugin repository/ecosystem layer. The
+  Plugins → Hub tab attempts to use a hub source and currently shows an offline state; bundled
+  plugins live under Installed until the hub repository comes online.
 
 ---
 
@@ -119,15 +122,19 @@ Aetherion-app (this repository)
     membership mutations are intentionally not exposed).
   - Host-side action registry marks Notes writes `SIDE_EFFECT_WRITE`/`DELETE`; a valid approval
     grant for that exact action is required before the handler executes a write.
-- **Scripts tab (current `master`):** the app hosts Python scripts inside a 64-bit Chaquopy
-  runtime. A script declares its UI fields via `build_ui()` and its behaviour via
-  `run(sdk, options, log)`. The app renders those fields as a clean per-script form with a single
-  primary action, persists only fields marked `persistent=True`, asks for confirmation before
-  write scripts run, dispatches actions through a host transport, and shows a short status and
-  activity log. The allowlist contains **View profile** (`profile_viewer.py`) and **Set note**
-  (`set_note.py`, with a native music picker). The published `v0.0.2-poc` APK has the earlier
-  single `notes_test` 27-field form.
-- **Protocol inspection:** Material 3 Login/Profile/Logs/Scripts UI, integrated network log
+- **Plugins manager (current `master`):** the **Plugins** tab has **Hub** and **Installed**
+  tabs. Installed lists bundled Python plugins with their Python-declared version, an
+  enable/disable switch, and a **Settings** page that renders the plugin's own schema form
+  (with a single primary action, per-run confirmation for writes, status banner and activity
+  log). Disabled plugins cannot run. **Hub** is wired to a repository source that is not online
+  yet, so it shows an offline state with a retry action. The two bundled plugins are
+  **Profile Viewer** (username lookup and in-app profile viewer) and **Set Note**: text, native
+  song search, location search, GIF search, color styles, audience and comments. Before an
+  approved note is shared, the host performs real read-only note-composer preload requests
+  (listening activity, linked account check, music shelf, composer details, profile info, music
+  filters) and shows each completed step in the Activity log. The published `v0.0.2-poc` APK
+  has the earlier single `notes_test` 27-field form.
+- **Protocol inspection:** Material 3 Login/Profile/Logs/Plugins UI, integrated network log
   drawer with filtering/copy/clear, live sequence progress, Preview demo mode, and a local
   Saved Secrets viewer for auditing device/session material stored on the device.
 
@@ -154,27 +161,31 @@ not part of this repository.
 
 Notes use the captured v460 GraphQL/REST operation shapes. The Kotlin `notes/` package provides
 typed models, payload builders, response/error mapping, and an action handler. The SDK exposes
-`notes.parse`, `notes.create`, and `notes.delete`; `examples/scripts/notes_test.py` in the SDK
-remains a developer fixture covering the captured Notes options. The Scripts tab ships
-`set_note.py` for user-facing note sharing. Writes require explicit per-run approval from the
-Scripts UI.
+`notes.parse`, `notes.create`, and `notes.delete`; `examples/plugins/notes_test.py` in the SDK
+remains a developer fixture covering the captured Notes options. The Set Note plugin
+(`plugins/set_note.py`) provides user-facing note sharing with music search, location search,
+GIF search, color styles, audience and comments. Writes require explicit per-run approval from
+the Plugins UI.
 
 The `profile/` package adds read-only username lookup (`users/{username}/usernameinfo/`),
-profile info, highlights, and feed helpers for the in-app **View profile** viewer. The SDK
+profile info, highlights, and feed helpers for the in-app **Profile Viewer** plugin. The SDK
 `profile.get` action returns only the display fields needed by that viewer and is classified
 READ by the host dispatcher.
 
-### 3. Embedded Python / Scripts
+### 3. Embedded Python / Plugins
 
 `app/src/main/python/` contains the vendored Aetherion SDK snapshot (pinned in
 `app/src/main/python/VENDORED_SDK.txt`), `aetherion_host.py` (Kotlin↔Python bridge), and the
-allowlisted user scripts `profile_viewer.py` and `set_note.py`. Kotlin renders each script's
-declared schema and invokes `build_ui()`/`run()` through Chaquopy. Only app-bundled scripts from
-the registry can run; scripts call the SDK, and actions are dispatched to Kotlin handlers that
-classify READ/WRITE operations and enforce approval. Script options marked persistent are saved
-in app-private SharedPreferences; non-persistent values reset on each run. The native music
-picker loads suggested tracks from the host and stores only the selected track's session fields
-for that run; no music IDs are typed by the user or persisted.
+bundled plugins `plugins/profile_viewer.py` and `plugins/set_note.py`. Each plugin declares its
+own metadata (`PLUGIN_ID`, `PLUGIN_TITLE`, `PLUGIN_DESCRIPTION`, `PLUGIN_VERSION`, action label
+and optional confirmation text) in Python, plus `build_ui()` and `run()`. The host discovers
+plugin modules under the Python `plugins` package (or a compiled plugin manifest), renders the
+declared schema, and dispatches actions to Kotlin handlers that classify READ/WRITE operations
+and enforce approval. The SDK also provides `aetherion.plugin_tools compile` to precompile
+`.py` plugins to `.pyc` files with a `manifest.json`. Plugin options marked persistent are saved
+in app-private SharedPreferences; non-persistent values reset on each run. Picker selections
+(song, location, GIF) are ephemeral and never persisted; the music picker loads suggested tracks
+or live search results from the host, and the user never types raw IDs.
 
 ### 4. Local-only storage
 
@@ -218,10 +229,11 @@ packaging are pending (see Known limitations).
    state), so no runtime permission dialog is expected.
 2. Enter a test account's credentials and tap **Log in** (or use **Preview demo UI** for an
    offline UI preview).
-3. After login completes, profile data, logs, and the Scripts tab become available.
-4. Open **Scripts** and choose **View profile** (enter a username and open the profile in
-   Aetherion) or **Set note** (write a note, optionally pick a song, choose the audience, then
-   confirm **Share note**).
+3. After login completes, profile data, logs, and the Plugins tab become available.
+4. Open **Plugins → Installed**, open **Settings** for **Profile Viewer** (enter a username and
+   open the profile in Aetherion) or **Set Note** (write a note, optionally search/pick music,
+   a location or a GIF, choose a style and audience, then confirm **Share note**). Use the
+   switch on an installed plugin to disable or re-enable it.
 
 ---
 
@@ -245,11 +257,12 @@ packaging are pending (see Known limitations).
   combinations remain unverified (for example certain custom emoji/theme variants and CTA
   read-back). Close Friends membership add/remove is intentionally not exposed; only list
   reading is available.
-- **Scripts runtime:** only the bundled `profile_viewer` and `set_note` scripts are allowlisted;
-  there is no script upload, arbitrary pip package installer, or general Python sandbox
-  management UI yet. Live device verification of the new scripts covers profile lookup/viewer
-  and music-picker loading; the note-share write path is covered by unit/contract tests and the
-  existing Notes live verification.
+- **Plugins runtime:** only the bundled `profile_viewer` and `set_note` plugins are discovered
+  from the app Python package; there is no arbitrary plugin upload, pip package installer, or
+  general Python sandbox management UI yet. The Hub tab is offline until the hub repository is
+  online. Live device verification covers profile lookup/viewer, music suggestions and search,
+  location search, GIF search, style selection, composer activity logging, and note create +
+  verified delete on a spare test account.
 - **Packaging:** the current artifact is a debug-signed, 64-bit-only APK containing debug
   symbols/runtime. Release signing, release-build packaging, and the final ABI strategy remain
   pending; third-party notices are included in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
