@@ -85,6 +85,12 @@ class SignatureInterceptor(
                 path.contains("/launcher/mobileconfig/") || path.contains("/accounts/") -> null
             path.contains("feed/get_latest_reel_media") ->
                 Constants.DIRECT_INBOX_CLIENT_ENDPOINT
+            path.contains("music/notes_audio_browser") ->
+                Constants.NOTES_CREATION_CLIENT_ENDPOINT
+            path.contains("creatives/story_media_search_keyed_format") ->
+                Constants.GIF_PICKER_CLIENT_ENDPOINT
+            path.contains("stories/private_stories/members") ->
+                Constants.NOTES_CREATION_CLIENT_ENDPOINT
             path.contains("/feed/reels_tray/") || path.contains("/feed/timeline/") -> "unknown"
             else -> Constants.FEED_CLIENT_ENDPOINT
         }

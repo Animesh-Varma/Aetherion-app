@@ -315,6 +315,29 @@ interface InstagramApiService {
         @Query("timezone_name") timezoneName: String
     ): Response<ResponseBody>
 
+    // ---- Captured Notes composer picker helpers ----
+    @FormUrlEncoded
+    @POST("music/notes_audio_browser/")
+    suspend fun postMusicNotesAudioBrowser(
+        @Field("product") product: String,
+        @Field("_uuid") uuid: String,
+        @Field("browse_session_id") browseSessionId: String
+    ): Response<ResponseBody>
+
+    @GET("creatives/story_media_search_keyed_format/")
+    suspend fun getStoryMediaSearchKeyedFormat(
+        @Query("request_surface") requestSurface: String,
+        @Query("q") query: String,
+        @Query("media_types") mediaTypes: String
+    ): Response<ResponseBody>
+
+    @GET("stories/private_stories/members/")
+    suspend fun getPrivateStoriesMembers(
+        @Query("is_list_creation") isListCreation: String,
+        @Query("pagination_enabled") paginationEnabled: String,
+        @Query("page_size") pageSize: String
+    ): Response<ResponseBody>
+
     // ---- Account / profile ----
     @GET("multiple_accounts/get_account_family/")
     suspend fun getAccountFamily(

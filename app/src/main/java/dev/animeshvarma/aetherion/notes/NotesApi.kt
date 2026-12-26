@@ -23,6 +23,7 @@ object NotesApi {
         const val AUDIO_SEARCH_FILTERS = "IGAudioSearchFiltersQuery"
         const val MADRID_VIEWER_FIELDS = "MadridViewerFieldsRefreshQuery"
         const val EMOJI_KEYWORDS = "EmojiKeywordsQuery"
+        const val PLACE_SEARCH = "IGPlaceSearchQuery"
     }
 
     object DocIds {
@@ -37,6 +38,7 @@ object NotesApi {
         const val AUDIO_SEARCH_FILTERS = "37948914710780592350691208043"
         const val MADRID_VIEWER_FIELDS = "662272945530462809659172965"
         const val EMOJI_KEYWORDS = "66453589210693334573799660089"
+        const val PLACE_SEARCH = "182496963816957186458261742509"
 
         // Optional v453 fallbacks kept for lenient clients.
         const val V453_INBOX_TRAY = "268384441910395482343607855827"
@@ -55,6 +57,7 @@ object NotesApi {
         const val AUDIO_SEARCH_FILTERS = "ig_audio_search_filters"
         const val MADRID_VIEWER_FIELDS = "viewer"
         const val EMOJI_KEYWORDS = "text_app_emoji_keywords"
+        const val PLACE_SEARCH = "ig_place_search"
     }
 
     /** Per-screen x-ig-client-endpoint literals observed in v460 Notes captures. */
@@ -70,6 +73,7 @@ object NotesApi {
         const val SEARCH_TYPEAHEAD = "SingleSearchTypeaheadTabFragment:search_typeahead"
         const val MUSIC_BROWSER = "MusicBrowserHomeFragment:music_browser_home_fragment"
         const val AUDIENCE_PICKER = "AudiencePickerFragment:notes_audience_picker_sheet"
+        const val PLACE_PICKER = "NearbyVenuesFragment:location_picker"
     }
 
     object Form {

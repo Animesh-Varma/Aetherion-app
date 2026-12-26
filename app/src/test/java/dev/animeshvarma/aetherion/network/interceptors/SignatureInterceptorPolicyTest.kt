@@ -120,6 +120,22 @@ class SignatureInterceptorPolicyTest {
             Constants.FEED_CLIENT_ENDPOINT,
             SignatureInterceptor.clientEndpointFor("/api/v1/news/inbox/")
         )
+        assertEquals(
+            Constants.NOTES_CREATION_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor("/api/v1/music/notes_audio_browser/")
+        )
+        assertEquals(
+            Constants.GIF_PICKER_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor(
+                "/api/v1/creatives/story_media_search_keyed_format/"
+            )
+        )
+        assertEquals(
+            Constants.NOTES_CREATION_CLIENT_ENDPOINT,
+            SignatureInterceptor.clientEndpointFor(
+                "/api/v1/stories/private_stories/members/"
+            )
+        )
     }
 
     @Test

@@ -417,6 +417,21 @@ data class GetNoteCtasResponse(
     val ctaSurfaces: List<NoteCtaSurface> = emptyList()
 )
 
+data class PlaceCandidate(
+    val id: String,
+    val name: String? = null,
+    val subtitle: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val profilePicUrl: String? = null
+)
+
+data class PlaceSearchResponse(
+    val rankToken: String? = null,
+    val metaPlaces: List<PlaceCandidate> = emptyList(),
+    val pinnedMetaPlace: PlaceCandidate? = null
+)
+
 object NotesResponseParser {
 
     fun parseInboxTray(
@@ -500,6 +515,34 @@ object NotesResponseParser {
             )
         }
         return GetNoteCtasResponse(ctaSurfaces = surfaces)
+    }
+
+    fun parsePlaceSearch(body: String): PlaceSearchResponse {
+        val root = NotesJson.parseRoot(body)
+        val dataRoot = NotesJson.requireRootObject(root, NotesApi.RootFields.PLACE_SEARCH)
+        val places = (dataRoot["meta_places"] as? JsonArray).orEmpty().mapNotNull { element ->
+            parsePlaceCandidate(element as? JsonObject)
+        }
+        return PlaceSearchResponse(
+            rankToken = dataRoot.stringOrNull("rank_token"),
+            metaPlaces = places,
+            pinnedMetaPlace = parsePlaceCandidate(dataRoot["pinned_meta_place"] as? JsonObject)
+        )
+    }
+
+    private fun parsePlaceCandidate(obj: JsonObject?): PlaceCandidate? {
+        if (obj == null) return null
+        val id = obj.stringOrNull("id")?.takeIf { it.isNotBlank() } ?: return null
+        val latitude = obj.doubleOrNull("latitude")
+        val longitude = obj.doubleOrNull("longitude")
+        return PlaceCandidate(
+            id = id,
+            name = obj.stringOrNull("name"),
+            subtitle = obj.stringOrNull("subtitle"),
+            latitude = latitude?.takeIf { it.isFinite() && it in -90.0..90.0 },
+            longitude = longitude?.takeIf { it.isFinite() && it in -180.0..180.0 },
+            profilePicUrl = obj.stringOrNull("profile_pic_url")
+        )
     }
 
     fun parseListeningNow(body: String): ListeningNowResponseInfo? {

@@ -200,6 +200,31 @@ object NotesPayloadBuilders {
     fun buildEmojiKeywordsVariablesJson(locale: String): String =
         buildEmojiKeywordsVariables(locale).toString()
 
+    const val PLACE_SEARCH_ENTRY_POINT = "DEFAULT"
+
+    fun buildPlaceSearchVariables(
+        searchQuery: String,
+        rankToken: String
+    ): JsonObject {
+        val query = searchQuery.trim()
+        val token = rankToken.trim()
+        require(query.isNotEmpty()) { "search_query required" }
+        require(token.isNotEmpty()) { "rank_token required" }
+        return buildJsonObject {
+            put(
+                "request",
+                buildJsonObject {
+                    put("search_query", query)
+                    put("rank_token", token)
+                    put("entry_point", PLACE_SEARCH_ENTRY_POINT)
+                }
+            )
+        }
+    }
+
+    fun buildPlaceSearchVariablesJson(searchQuery: String, rankToken: String): String =
+        buildPlaceSearchVariables(searchQuery, rankToken).toString()
+
     fun defaultStyle(spec: NoteCreateSpec): NotesApi.NoteStyle = when {
         spec.music != null -> NotesApi.NoteStyle.MUSIC
         spec.location != null -> NotesApi.NoteStyle.LOCATION

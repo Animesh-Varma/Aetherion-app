@@ -50,6 +50,9 @@ object Constants {
     const val FEED_CLIENT_ENDPOINT = "MainFeedFragment:feed_timeline"
     const val PROFILE_CLIENT_ENDPOINT = "ProfileMediaTabFragment:self_profile"
     const val DIRECT_INBOX_CLIENT_ENDPOINT = "DirectInboxFragment:direct_inbox"
+    const val NOTES_CREATION_CLIENT_ENDPOINT = "IgNotesCreationFragment:notes_creation_sheet"
+    const val GIF_PICKER_CLIENT_ENDPOINT =
+        "DirectThreadGifsTabFragment:direct_gif_tray_fragment"
 
     const val IG_SIGNATURE_KEY_VERSION = "4"
     const val SIGNATURE_VERSION_LABEL = "SIGNATURE"

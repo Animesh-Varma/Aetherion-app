@@ -684,6 +684,37 @@ class InstagramApiClient(
         timezoneName = timezoneName
     )
 
+    // ---- Captured Notes composer picker helpers ----
+    suspend fun postMusicNotesAudioBrowser(
+        product: String,
+        uuid: String,
+        browseSessionId: String
+    ): Response<ResponseBody> = api.postMusicNotesAudioBrowser(
+        product = product,
+        uuid = uuid,
+        browseSessionId = browseSessionId
+    )
+
+    suspend fun getStoryMediaSearchKeyedFormat(
+        requestSurface: String,
+        query: String,
+        mediaTypes: String
+    ): Response<ResponseBody> = api.getStoryMediaSearchKeyedFormat(
+        requestSurface = requestSurface,
+        query = query,
+        mediaTypes = mediaTypes
+    )
+
+    suspend fun getPrivateStoriesMembers(
+        isListCreation: String,
+        paginationEnabled: String,
+        pageSize: String
+    ): Response<ResponseBody> = api.getPrivateStoriesMembers(
+        isListCreation = isListCreation,
+        paginationEnabled = paginationEnabled,
+        pageSize = pageSize
+    )
+
     fun fetchImageBytes(url: String): ByteArray? {
         if (url.isBlank()) return null
         return try {
