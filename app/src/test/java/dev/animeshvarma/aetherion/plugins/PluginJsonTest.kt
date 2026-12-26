@@ -43,7 +43,7 @@ class PluginJsonTest {
     }
 
     @Test
-    fun musicPickerFieldsAreAlwaysNormalizedNonPersistent() {
+    fun explicitlyPersistentPickerFieldsRemainPersistent() {
         val raw = """
             {
               "plugin_title": "Note",
@@ -60,9 +60,11 @@ class PluginJsonTest {
             }
         """.trimIndent()
         val normalized = PluginJson.parseUiSchema(raw)
-        assertFalse(normalized.settings.getValue("music").persistent)
+        assertTrue(normalized.settings.getValue("music").persistent)
         val plain = PluginJson.parseUiSchema(raw.replace("\"music_picker\"", "\"string\""))
         assertTrue(plain.settings.getValue("music").persistent)
+        val defaultNotPersistent = PluginJson.parseUiSchema(raw.replace("\"persistent\": true", "\"persistent\": false"))
+        assertFalse(defaultNotPersistent.settings.getValue("music").persistent)
     }
 
     @Test
@@ -221,7 +223,7 @@ class PluginJsonTest {
     }
 
     @Test
-    fun allPickerFieldsAreNormalizedNonPersistent() {
+    fun explicitPickerPersistenceIsPreservedAndOtherFieldsValidate() {
         val raw = """
             {
               "plugin_title": "Pickers",
@@ -235,9 +237,9 @@ class PluginJsonTest {
             }
         """.trimIndent()
         val schema = PluginJson.parseUiSchema(raw)
-        assertFalse(schema.settings.getValue("music").persistent)
-        assertFalse(schema.settings.getValue("location").persistent)
-        assertFalse(schema.settings.getValue("gif").persistent)
+        assertTrue(schema.settings.getValue("music").persistent)
+        assertTrue(schema.settings.getValue("location").persistent)
+        assertTrue(schema.settings.getValue("gif").persistent)
         assertTrue(schema.settings.getValue("style").persistent)
         assertEquals("default", schema.settings.getValue("style").styles?.single()?.id)
     }

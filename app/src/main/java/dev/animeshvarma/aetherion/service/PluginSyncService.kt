@@ -31,11 +31,13 @@ class PluginSyncEligibility @Inject constructor(
             manifest.permissions.backgroundWork &&
             !store.isDeleted(manifest.id) &&
             store.isEnabled(manifest.id) &&
+            store.isBackgroundAutoOptIn(manifest.id) &&
             store.hasConsent(
                 manifest.id,
                 manifest.version,
                 manifest.hash,
-                manifest.permissions
+                manifest.permissions,
+                manifest.backgroundSyncSeconds
             )
     }
 }

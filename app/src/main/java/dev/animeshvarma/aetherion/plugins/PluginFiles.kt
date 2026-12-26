@@ -81,6 +81,39 @@ class PluginFiles(private val context: Context) {
         }
     }
 
+    fun stageHubBundle(moduleName: String, bytes: ByteArray): PluginPrepareResult {
+        if (!moduleName.startsWith(CUSTOM_PREFIX)) {
+            return PluginPrepareResult.Failure("Hub plugin module must use the custom namespace.")
+        }
+        val stem = moduleName.removePrefix(CUSTOM_PREFIX)
+        if (!MODULE_NAME_PATTERN.matches(stem)) {
+            return PluginPrepareResult.Failure("Hub plugin module name is not allowed.")
+        }
+        if (bytes.isEmpty() || bytes.size > MAX_PLUGIN_BYTES) {
+            return PluginPrepareResult.Failure("Hub plugin bundle was empty or too large.")
+        }
+        val dir = customDir
+        val temp = File(dir, ".staging_$stem.py")
+        return try {
+            temp.delete()
+            temp.writeBytes(bytes)
+            val hash = sha256(bytes)
+            // Temporary file keeps the .py extension so static inspection can parse it.
+            PluginPrepareResult.Staged(
+                StagedPluginImport(
+                    moduleName = moduleName,
+                    stem = stem,
+                    extension = "py",
+                    tempFile = temp,
+                    hash = hash
+                )
+            )
+        } catch (_: Throwable) {
+            temp.delete()
+            PluginPrepareResult.Failure("Could not stage the Hub plugin file.")
+        }
+    }
+
     fun cancelStaged(staged: StagedPluginImport) {
         staged.tempFile.delete()
     }

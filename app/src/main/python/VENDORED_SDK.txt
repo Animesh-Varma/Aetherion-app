@@ -1,4 +1,4 @@
 source=Animesh-Varma/Aetherion-SDK
-commit=bbe66e2
+commit=a4dbf53
 files=34
-digest=dcb371fbec2384ab40c636044694fbbcf6ec182743f8ae9120df3e59058dc682
+digest=491dce8726f4ba77b4ec622022950e30d4be72b47a928c9bb3ac1d105e18b583

@@ -2,9 +2,10 @@
 
 **A local-first Android host for native Instagram protocol work and Python plugins.**
 
-> **Status:** public **v0.0.1** preview. Aetherion is an early proof of concept for a device
-> you own and a test account you control. It is not production-ready, not undetectable, and
-> not a general automation platform.
+> **Status:** public **v0.0.1 (Hedgehog)** preview. Aetherion is an early proof of concept for a
+> device you own and a test account you control. It is not production-ready and not a general
+> automation platform. No guarantee against detection, account enforcement, or platform
+> changes; use a test account and comply with applicable terms.
 
 ## What it is
 
@@ -12,7 +13,9 @@ Aetherion is an Android app that signs in to Instagram with native protocol requ
 login), keeps the session and device keys on-device, runs read-only session warm-up traffic,
 supports native Notes, and hosts Python plugins through Chaquopy. It is the first real PoC of
 this approach: native login → warm session → native Notes with real composer pickers → built-in
-plugins.
+plugins. "Native" here means on-device protocol requests designed to mirror the observed official
+client flow; Python plugins run in the embedded Chaquopy runtime and no guarantee is made about
+detectability or platform enforcement.
 
 Repositories:
 
@@ -51,7 +54,11 @@ The v0.0.1 preview includes:
     script these steps.
   - **Hub** tab lists the bundled snapshot of the public Aetherion-hub metadata (manifest +
     README per plugin, no `.py` files) and provides **Sync** to fetch updated manifests and
-    READMEs into a local cache; plugin code is never downloaded by metadata sync.
+    READMEs into a local cache; plugin code is never downloaded by metadata sync. Tapping a Hub
+    plugin opens its page with the full README and permissions. A `.py` bundle is downloaded
+    only when the user explicitly taps **Install** and completes the **10-second warning/consent**
+    (manifest SHA-256 verified before install); nothing installs silently. Built-in entries show
+    that they already ship with the app.
   - **Settings** opens each plugin's hosted UI; system Back and the top-bar Back behave the
     same, including nested Profile Viewer and picker dialogs.
   - **Add plugin** imports a local `.py` plugin file into app-private storage after a warning
@@ -79,11 +86,12 @@ The v0.0.1 preview includes:
     Unverified), publisher (or Unverified), source, bundle SHA-256, and declared scopes
     (host actions, network domains, storage, secrets), with the in-process Python/no-sandbox
     warning and an unofficial-at-your-own-risk warning for non-Hub plugins.
-  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for already-consented
-    Hub plugin updates while their scopes stay the same"** checkbox. It is a global preference:
-    once checked, repeat consent is skipped for already-consented Hub plugins whose scopes are
-    unchanged; brand-new Hub installs always require consent and any update that expands
-    permissions re-prompts. Unofficial/custom plugins never offer that opt-out.
+  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for this plugin's Hub
+    updates while its scopes and background sync interval stay unchanged"** checkbox. It is
+    stored **per plugin ID**: repeat update consent is skipped only for that plugin's updates when
+    scopes and `background_sync_seconds` are unchanged; brand-new Hub installs, any scope change,
+    and any background-sync interval change always re-prompt. Unofficial/custom plugins never
+    offer that opt-out.
   - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
     `profile.read`, `media.read`) and exact HTTPS network domains (`net.get_json`, `net.get_text`,
     plus host-internal `raw.githubusercontent.com` reads for Hub metadata sync only).
@@ -91,14 +99,18 @@ The v0.0.1 preview includes:
     `background_work` is an
     explicit boolean scope (default `false`): without it, plugin runs and host actions are
     blocked whenever Aetherion is not in the foreground. `background_work: true` is shown in
-    the consent sheet as a background-work request. Manual runs still use the per-run write
-    confirmation where applicable; manifest-declared background auto-sync (Euterpe) is covered by
-    the standing background/auto-update consent shown before enabling the plugin and uses an
-    internal approved run. Eligible background plugins keep a foreground service + notification
-    so updates can continue while Aetherion is not in the foreground; on Android 15+ the
-    `dataSync` foreground service is limited to 6 hours per 24 hours and stops cleanly when the
-    system timeout fires, restarting on the next foreground interaction. Device battery
-    optimizations can still stop it.
+    the consent sheet as a background-work request. Background auto-sync (Euterpe) is
+    **experimental** and requires a **separate explicit opt-in** checkbox on the consent sheet
+    (or the per-plugin switch in Settings); enabling a plugin does not silently enable background
+    auto-updates. Background auto-run uses an internal approved run, and the per-plugin opt-in is
+    cleared when the plugin is disabled, its consent changes, or scopes/interval change. Eligible
+    background plugins keep a foreground service + notification so updates can continue while
+    Aetherion is not in the foreground; fallback polling uses adaptive exponential backoff
+    (doubling up to 12× the base interval when idle/skipped, reset on a real update/local media
+    event). On Android 15+ the `dataSync` foreground service is limited to 6 hours per 24 hours
+    and stops cleanly when the system timeout fires, restarting on the next foreground
+    interaction. Device battery optimizations can still stop it. Manual runs still use the
+    per-run write confirmation where applicable.
   - Discovery and import inspection never execute custom plugin code: module names come from
     file listing, and scopes are read statically from the literal `PLUGIN_PERMISSIONS` in a
     `.py` file with top-level `build_ui()`/`run()` definitions. A custom module is imported
@@ -118,30 +130,40 @@ The v0.0.1 preview includes:
   and lyric poetry. It first reads the device's currently playing media session through the host
   (`media.read`) — event-driven via notification-listener media sessions, so the note updates
   immediately when a track starts or changes without network polling or waiting for a Last.fm
-  scrobble. When local media has not been observed (or after a fresh process start with no
-  playing session), it falls back to the public community Last.fm RSS feed at `lfm.xiffy.nl`
-  using only a Last.fm username (no API key/secret; official Last.fm API reads now require Pro),
-  with a low-frequency **60-second** fallback poll. It updates a Note
-  with a text template, optional matching Instagram music (title + artist fuzzy matching),
-  animated themes or normal colors, and idle text/GIF fallbacks including Text + GIF. Permissions
-  are `media.read`, `notes.read`, `notes.create`, `lfm.xiffy.nl`, settings storage,
-  `background_work: true`, `no_step: false` and `background_sync_seconds: 60`. Local media
-  changes trigger updates immediately and Euterpe skips duplicate auto-sync Note writes until
-  source/track/text/style/username changes. When local playback stops a two-minute grace timer
-  runs before switching to the idle note; during that grace the fallback feed does not override
-  local playback state, and after the idle check fallback polling resumes while Euterpe ignores
-  the stale recent local scrobble until a different track appears. Automatic idle runs fall back
-  to text when no ephemeral GIF is stored. A foreground service with a low-importance
-  notification keeps background plugins alive when the app leaves the foreground. A plugin
-  settings card opens Android notification-access settings needed for local now-playing
-  detection; on Android 13+ the app also requests POST_NOTIFICATIONS once for the service
-  notification.
+  scrobble. When notification-listener access is granted and the host confirms nothing is
+  playing (`media_access: true`, `playing: false`), Euterpe writes the **idle** Note instead of
+  showing a stale last-listened track. An optional **`lastfm_fallback`** setting (off by default)
+  reads the public community Last.fm recent-tracks feed at `lfm.xiffy.nl` with only a username
+  when local media access is unavailable (no API key/secret; official Last.fm API reads now
+  require Pro). That community feed has no now-playing field and lists the latest **scrobbled**
+  track, so enabled fallback updates appear only after Last.fm scrobbles; live now-playing comes
+  from the device media session. The manifest declares a **300-second (5-minute)** base fallback
+  interval; the host backs off adaptively (doubling up to 12×, 1 hour) when runs are idle/skipped
+  and resets on a real update or local media event. It updates a Note with a text template,
+  optional matching Instagram music (title + artist fuzzy matching), animated themes or normal
+  colors, and idle text/GIF fallbacks including Text + GIF + theme. The idle GIF choice is stored
+  only as `gif_media_id`/`is_sticker` (title/preview URL stripped by the host) so automatic idle
+  notes keep GIF + theme + text (Set Note per-note pickers remain ephemeral). Permissions are
+  `media.read`, `notes.read`,
+  `notes.create`, `lfm.xiffy.nl`, settings storage, `background_work: true`, `no_step: false` and
+  `background_sync_seconds: 300`. Local media changes trigger updates immediately and Euterpe
+  skips duplicate auto-sync Note writes until source/track/text/style/username changes. When
+  local playback stops a two-minute grace timer runs before switching to the idle note; during
+  that grace the fallback feed does not override local playback state, and after the idle check
+  fallback polling resumes while Euterpe ignores the stale recent local scrobble until a
+  different track appears. Background auto-sync is experimental and requires separate explicit
+  opt-in consent. A foreground service with a low-importance notification keeps eligible
+  background plugins alive when the app leaves the foreground. A plugin settings card opens
+  Android notification-access settings needed for local now-playing detection; on Android 13+
+  the app also requests POST_NOTIFICATIONS once for the service notification.
+  `aetherion.plugin_tools check` is the SDK plugin self-check (metadata, literal permissions,
+  `build_ui()`, `run()`); Euterpe's SDK tests cover every idle mode including GIF + theme + text.
 - **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
   bio, links, highlights and posts grid. Private profiles are viewable when the account is a
   mutual; the app does not block private data that Instagram returns to a mutual follower.
 - **Set Note** (`set_note`): fuller composer with note text, native music suggestions and live
   song search, location search, GIF search, color style swatches, audience and comments.
-  Selected pickers are ephemeral and never persisted.
+  Per-note pickers are ephemeral and never persisted.
 - **Composer activity**: before an approved note create, the host performs real read-only
   composer preload calls with varied subsets/order and jittered delays and logs each step in
   the plugin Activity log, followed by "Composer ready." and the note result.
@@ -149,21 +171,27 @@ The v0.0.1 preview includes:
   vary order/subset and delays, and useful read-only warm-up steps are jittered/ordered
   differently across sessions. Profile/logs/plugins navigation preserves drafts and uses
   system Back.
-- **Android 17 / 16 KB page compatibility**: its debug APK uses `zstd-jni` 1.5.7-11 with
+- **Android 17 / 16 KB page compatibility**: its APK uses `zstd-jni` 1.5.7-11 with
   16 KB-aligned LOAD segments (no misaligned RELRO end), avoiding the Android 17
   "16 KB compatible / RELRO alignment" launch warning seen with 1.5.7-10 on Pixel 9.
 - **Tests:** see current suite count in the build output; run `./gradlew testDebugUnitTest`.
+- **App versions:** `versionName 0.0.1` (codename **Hedgehog**), `versionCode 3` (monotonic
+  above earlier `v0.0.2-poc` test builds).
 
 ## Verified live vs limitations
 
-Live verification is intentionally narrow: one rooted physical Android test device, one test
-account for login/profile/note tests and a spare account in temporary package clones. Verified
-areas include native login/session hydration, Notes variants and cleanup, profile viewing,
-music suggestions/search, location search, GIF search, style selection, composer activity
-logging, note create + verified delete, plugin discovery/settings, built-in metadata labels,
-enable consent/re-prompt, custom file import/delete, masked secret fields, and on-device
-encrypted secret storage/removal in the temp package. Music matching and Last.fm RSS parsing
-are covered by unit tests/host checks; no live Last.fm username lookup was performed.
+Live verification is intentionally narrow: physical Android test devices, test accounts, and
+temporary package clones. Verified areas include native login/session hydration, Notes variants
+and cleanup (text/custom colour, music, visibility/Close Friends, GIF, location), profile
+viewing, music suggestions/search, location search, GIF search, style selection, composer
+activity logging, note create + verified delete, plugin discovery/settings, built-in metadata
+labels, enable consent/re-prompt, custom file import/delete, masked secret fields, on-device
+encrypted secret storage/removal, Hub snapshot browsing, Euterpe local now-playing updates from
+notification-listener media sessions (including backgrounded, app-restart, and the two-minute
+idle check). Music matching and Last.fm RSS parsing are covered by unit tests/host checks; a
+live Last.fm username lookup was checked against `lfm.xiffy.nl` and the feed was confirmed to
+show recent scrobbles only (no now-playing field). Hub bundle install is covered by host tests
+and requires the Hub repository to be publicly reachable for live download.
 
 Known limitations:
 
@@ -173,20 +201,27 @@ Known limitations:
 - In-process Python plugins are **not sandboxed** and run with the app process's access;
   custom/unofficial plugins are used entirely at your own risk. Only add plugin files you
   trust.
-- The Aetherion Hub is public and its metadata is listed in the app from the bundled snapshot
-  or a synced cache; it does **not** yet download `.py` bundles or install/update plugins live,
-  and signature/allowlist verification is not implemented. Manifest sanity and hash checks are
-  in place. Bundled plugins remain labelled **Built-in**; Hub metadata entries show
-  **Hub reviewed**.
-- Euterpe's fallback depends on the community public Last.fm RSS feed (`lfm.xiffy.nl`), which
-  may change or go offline; Last.fm's official API now requires Pro for new keys/read methods.
-  Network allowlists are narrow (`ws.audioscrobbler.com` for JSON, `lfm.xiffy.nl` for text/XML,
-  `raw.githubusercontent.com` only for Hub metadata sync).
-- Background sync uses an in-process foreground service + notification and is subject to Android
-  background/battery restrictions; local now-playing detection requires notification access.
-  No scheduled multi-account automation or broad device coverage.
-- Debug-only 64-bit APK (arm64-v8a + x86_64); release signing/ABI packaging pending.
-- Protocol behaviour can change; no claim of avoiding platform enforcement or account risk.
+- The Aetherion Hub metadata is listed from the bundled snapshot or synced cache. Hub bundle
+  install is explicit per plugin (README page → Install → 10-second warning/consent → SHA-256
+  verified `.py` download); metadata sync never downloads `.py` code. Signature/allowlist
+  verification is not implemented, and **Hub reviewed is a curation label, not a security
+  audit**. Built-in plugins keep the **Built-in** label.
+- Euterpe's optional `lastfm_fallback` (off by default) depends on the community public Last.fm
+  recent-tracks feed (`lfm.xiffy.nl`), which may change or go offline, lists scrobbled tracks
+  rather than live now-playing, and Last.fm's official API now requires Pro for new keys/read
+  methods. With notification access granted and nothing playing, Euterpe stays on the idle Note
+  and does not poll Last.fm. Network allowlists are narrow (`ws.audioscrobbler.com` for JSON,
+  `lfm.xiffy.nl` for text/XML, `raw.githubusercontent.com` only for Hub metadata sync and
+  explicit bundle install).
+- Background sync is experimental, requires separate explicit opt-in, uses an in-process
+  foreground service + notification with adaptive polling backoff, and is subject to Android
+  background/battery restrictions and the Android 15+ `dataSync` timeout; local now-playing
+  detection requires notification access. No scheduled multi-account automation or broad device
+  coverage.
+- Release APK is 64-bit (`arm64-v8a` + `x86_64`), signed with the external release keystore
+  configuration (no secrets in the repo). Debug builds remain available for development.
+- Protocol behaviour can change; no guarantee against detection, account enforcement, or
+  platform changes.
 
 ## Architecture
 
@@ -229,8 +264,21 @@ Requirements:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is large (~95 MB) because it embeds the Python 3.14 runtime (Chaquopy) and
-Cronet. Signing/packaging for release remains pending.
+The APKs are large (~90 MB) because they embed the Python 3.14 runtime (Chaquopy) and Cronet.
+Signed release builds read the keystore and passwords from outside the repo: set
+`AETHERION_RELEASE_STORE_FILE`, `AETHERION_RELEASE_STORE_PASSWORD`,
+`AETHERION_RELEASE_KEY_ALIAS`, and `AETHERION_RELEASE_KEY_PASSWORD`, or place them in
+`~/.config/aetherion/release.properties` (or point `AETHERION_RELEASE_PROPERTIES` at another
+properties file). Never commit the keystore or passwords. Build and verify with:
+
+```bash
+./gradlew assembleRelease --offline
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+sha256sum app/build/outputs/apk/release/app-release.apk   # sha256 on macOS
+```
+
+The v0.0.1 release uses the `aetherion-release` key alias stored outside the repository. Attach
+the signed release APK and its SHA-256 checksum when publishing.
 
 ### First run / demo path
 
@@ -244,12 +292,17 @@ Cronet. Signing/packaging for release remains pending.
    shows real read-only composer preloads before the note result.
 6. Toggle a plugin with the switch or by tapping the Enabled/Disabled status. Every plugin
    starts disabled; first enable shows the consent sheet listing publisher, bundle SHA-256,
-   scopes and auto-update/background details. Only Hub-reviewed plugins offer the persisted
-   update opt-out. Delete removes it after confirmation and clears consent/secrets; use **Restore
-   hidden built-ins** to restore deleted built-ins without clearing app data. Open the **Hub**
-   tab to browse the bundled Hub metadata/READMEs and press **Sync** to refresh metadata only.
-   Add plugin shows the trust warning, lets you pick a local `.py`, then shows the
-   unofficial-plugin consent sheet before install; the file is only imported after confirm.
+   scopes and the separate background auto-update opt-in checkbox (experimental; unchecked by
+   default). Only Hub-reviewed plugins offer the persisted per-plugin update opt-out, which only
+   skips repeat consent for that plugin's updates while scopes and background sync interval are
+   unchanged. Delete removes a plugin after confirmation and clears consent/secrets; use
+   **Restore hidden built-ins** to restore deleted built-ins without clearing app data. Open
+   the **Hub** tab to browse the bundled Hub metadata/READMEs and press **Sync** to refresh
+   metadata only. Tap a Hub plugin to open its README page; for a separate Hub plugin, tap
+   **Install** and wait through the 10-second warning/consent before the `.py` bundle is
+   downloaded and hash-verified (built-in entries say they already ship with the app). Add
+   plugin shows the trust warning, lets you pick a local `.py`, then shows the unofficial-plugin
+   consent sheet before install; the file is only imported after confirm.
 
 ## Security and privacy
 
@@ -268,10 +321,10 @@ Cronet. Signing/packaging for release remains pending.
 
 ## License and third-party components
 
-Aetherion-app is licensed under GPL-3.0. See [LICENSE](LICENSE) and
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party components; include the
-notices with redistributed binaries. The vendored Aetherion-SDK snapshot is pinned in
-`app/src/main/python/VENDORED_SDK.txt`.
+Aetherion-app is licensed under **GPL-3.0-or-later**. Copyright (C) 2026 Animesh Varma. See
+[LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party
+components; include the notices with redistributed binaries. The vendored Aetherion-SDK snapshot
+is Apache-2.0 and pinned in `app/src/main/python/VENDORED_SDK.txt`.
 
 ## Disclaimer
 

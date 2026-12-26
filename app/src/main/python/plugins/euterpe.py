@@ -1,6 +1,8 @@
-"""Aetherion plugin: share your latest Last.fm track as an Instagram Note.
+"""Aetherion plugin: share your current or latest track as an Instagram Note.
 
-Uses the public community Last.fm RSS feed (lfm.xiffy.nl) with only a Last.fm username, so no
+When the device exposes a playing media session, Euterpe uses that live now-playing track
+without network polling. Otherwise it falls back to the public community Last.fm RSS feed
+(lfm.xiffy.nl), which lists the latest scrobbled track, using only a Last.fm username; no
 Last.fm API key or Pro subscription is needed. Official Last.fm API reads now require Pro.
 """
 import hashlib
@@ -23,7 +25,7 @@ from aetherion.ui import (
 
 PLUGIN_ID = "euterpe"
 PLUGIN_TITLE = "Euterpe"
-PLUGIN_DESCRIPTION = "Show your latest Last.fm track as an Instagram Note, with themes, normal colors and text + GIF idle fallbacks."
+PLUGIN_DESCRIPTION = "Show your current or latest track as an Instagram Note, with themes, normal colors and text + GIF idle fallbacks."
 PLUGIN_VERSION = "0.0.1"
 PLUGIN_AUTHOR = "Animesh Varma"
 PLUGIN_ACTION_LABEL = "Update note"
@@ -36,7 +38,7 @@ PLUGIN_PERMISSIONS = {
 }
 PLUGIN_CONFIRM_RUN = True
 PLUGIN_CONFIRM_TITLE = "Update your note?"
-PLUGIN_CONFIRM_MESSAGE = "This replaces your current note with your Last.fm activity."
+PLUGIN_CONFIRM_MESSAGE = "This replaces your current note with your current track or idle note."
 
 STYLE_OPTIONS = [
     {"id": "default", "label": "Default", "background_hex": "", "text_hex": ""},
@@ -111,14 +113,21 @@ def build_ui() -> UIBuilder:
             "username": StringField(
                 label="Last.fm username",
                 default="",
-                description="Your public Last.fm profile name. Reads the public Last.fm RSS feed " +
-                "at lfm.xiffy.nl; no API key is needed.",
+                description="Required only if the optional Last.fm recent-scrobbles fallback is enabled; " +
+                "reads the public RSS feed at lfm.xiffy.nl (no API key).",
                 persistent=True,
             ),
             "playing_text": StringField(
                 label="Note text when a track is found",
                 default="Listening to {title} — {artist}",
-                description="Placeholders: {title}, {artist}, {album}. Uses your latest Last.fm track.",
+                description="Placeholders: {title}, {artist}, {album}. Uses your current device track, " +
+                "or the latest scrobbled Last.fm track when the device is not playing.",
+                persistent=True,
+            ),
+            "lastfm_fallback": BoolField(
+                label="Use Last.fm recent-scrobbles fallback",
+                default=False,
+                description="Off by default. When enabled and the device has no live now-playing access, reads the public community feed at lfm.xiffy.nl (username only). The feed lists the latest scrobbled track, not live now-playing.",
                 persistent=True,
             ),
             "attach_music": BoolField(
@@ -149,7 +158,10 @@ def build_ui() -> UIBuilder:
             ),
             "idle_gif": GifPickerField(
                 label="Idle GIF",
-                description="Used by GIF, Text + GIF, GIF + theme and Text + GIF + theme idle modes when no track is found.",
+                description="Used by GIF, Text + GIF, GIF + theme and Text + GIF + theme idle modes when no track is found. " +
+                "Your idle GIF choice is stored as a non-sensitive config value for automatic idle notes; " +
+                "per-note pickers in Set Note remain ephemeral.",
+                persistent=True,
             ),
             "visibility": DropdownField(
                 label="Share with",
@@ -298,16 +310,18 @@ def run(
     logger = PluginLogger(sdk, log)
     try:
         username = str(options.get("username") or "").strip()
-        if not username:
-            raise ValueError("Add your Last.fm username first.")
         style = _style_payload(options)
         visibility = _visibility(options)
         comments_enabled = bool(options.get("comments_enabled", True))
         auto_sync = bool(options.get("_auto_sync", False))
         idle_check = bool(options.get("_idle_check", False))
+        # The UI schema default is False (latest scrobbled track is not live now-playing).
+        # Missing option keeps legacy fallback behavior for older callers/tests.
+        allow_lastfm_fallback = bool(options.get("lastfm_fallback", True))
 
         source = "lastfm"
         track: Optional[Dict[str, Any]] = None
+        media_status_known = False
         media_response = None
         try:
             media_response = sdk.media.now_playing()
@@ -329,7 +343,14 @@ def run(
                         "source": "device",
                     }
                     source = "device"
-        if track is None and not idle_check:
+                    media_status_known = True
+            elif media_data.get("media_access") is True:
+                # Notification access works and the host confirms nothing is playing:
+                # switch to the idle note rather than showing a stale Last.fm scrobble.
+                media_status_known = True
+        if track is None and not idle_check and not media_status_known and allow_lastfm_fallback:
+            if not username:
+                raise ValueError("Add your Last.fm username first.")
             if not auto_sync:
                 logger("Checking Last.fm…")
             net_response = sdk.net.get_text(_lastfm_feed_url(username))
@@ -367,8 +388,8 @@ def run(
                 gif = _clean_gif(options.get("idle_gif"))
                 if gif is None:
                     if auto_sync:
-                        # GIF picker values are intentionally ephemeral and not persisted; an
-                        # automatic run has no picked GIF, so fall back to a text idle note.
+                        # An automatic run without a persisted idle GIF falls back to a text
+                        # idle note instead of failing.
                         gif = None
                         if not text:
                             text = "Not listening right now"
@@ -419,6 +440,7 @@ def run(
             "gif": gif,
             "visibility": visibility,
             "comments_enabled": comments_enabled,
+            "lastfm_fallback": allow_lastfm_fallback,
         }
         signature = hashlib.sha256(
             json.dumps(signature_payload, sort_keys=True, default=str).encode("utf-8")

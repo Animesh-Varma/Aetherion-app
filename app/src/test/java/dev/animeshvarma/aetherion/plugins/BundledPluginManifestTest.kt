@@ -38,9 +38,9 @@ class BundledPluginManifestTest {
     fun euterpeIsNamedForLastFmAndDeclaresExpectedScopes() {
         val euterpe = manifest().plugins.first { it.id == "euterpe" }
         assertEquals("Euterpe", euterpe.title)
-        assertTrue(euterpe.description.contains("Last.fm"))
+        assertTrue(euterpe.description.contains("scrobbled") || euterpe.description.contains("Last.fm"))
         assertEquals("0.0.1", euterpe.version)
-        assertEquals(60, euterpe.backgroundSyncSeconds)
+        assertEquals(300, euterpe.backgroundSyncSeconds)
         assertEquals(listOf("media.read", "notes.read", "notes.create"), euterpe.permissions.actions)
         assertEquals(listOf("lfm.xiffy.nl"), euterpe.permissions.networkDomains)
         assertTrue("Euterpe requests background work", euterpe.permissions.backgroundWork)

@@ -71,6 +71,9 @@ class PluginManifestRepository(
 
     fun bundledManifest(): List<PluginManifest> = bundled
 
+    fun hubDescriptor(manifest: PluginManifest): PluginDescriptor =
+        manifest.toDescriptor(source = "hub", hubReviewed = true)
+
     fun unofficialDescriptor(
         staged: StagedPluginImport,
         permissions: PluginPermissions

@@ -65,14 +65,16 @@ class PluginConsentPolicyTest {
     }
 
     @Test
-    fun hubOptOutNeverSkipsFirstConsentAndStillPromptsOnExpansion() {
+    fun hubOptOutIsPerPluginSkipsOnlyUnchangedUpdatesAndPromptsOnScopeOrIntervalChange() {
         // Brand-new Hub plugin: opt-out set from a previous plugin, no previous grant -> consent.
         assertTrue(
             PluginConsentPolicy.hubConsentRequired(
                 optOut = true,
                 previouslyGranted = null,
                 hasStoredConsent = false,
-                currentPermissions = base
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
             )
         )
         // Already-consented Hub plugin, unchanged scopes -> opt-out skips repeat consent.
@@ -81,7 +83,9 @@ class PluginConsentPolicyTest {
                 optOut = true,
                 previouslyGranted = base,
                 hasStoredConsent = true,
-                currentPermissions = base
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
             )
         )
         // Expanded scopes re-prompt even with opt-out.
@@ -90,7 +94,9 @@ class PluginConsentPolicyTest {
                 optOut = true,
                 previouslyGranted = base,
                 hasStoredConsent = true,
-                currentPermissions = base.copy(actions = base.actions + "notes.delete")
+                currentPermissions = base.copy(actions = base.actions + "notes.delete"),
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
             )
         )
         // Without opt-out, stored consent still decides.
@@ -99,7 +105,9 @@ class PluginConsentPolicyTest {
                 optOut = false,
                 previouslyGranted = base,
                 hasStoredConsent = false,
-                currentPermissions = base
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
             )
         )
         assertFalse(
@@ -107,7 +115,30 @@ class PluginConsentPolicyTest {
                 optOut = false,
                 previouslyGranted = base,
                 hasStoredConsent = true,
-                currentPermissions = base
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
+            )
+        )
+        // Background sync interval change re-prompts even with opt-out.
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = 300,
+                currentBackgroundSyncSeconds = 60
+            )
+        )
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = base,
+                previousBackgroundSyncSeconds = null,
+                currentBackgroundSyncSeconds = 0
             )
         )
     }

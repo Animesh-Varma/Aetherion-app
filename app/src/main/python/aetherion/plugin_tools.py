@@ -3,6 +3,7 @@
 A plugin is a standalone Python module exposing:
 
 - ``PLUGIN_ID``, ``PLUGIN_TITLE``, ``PLUGIN_DESCRIPTION``, ``PLUGIN_VERSION``
+- a top-level literal ``PLUGIN_PERMISSIONS`` dict
 - optional UI metadata: ``PLUGIN_ACTION_LABEL``, ``PLUGIN_CONFIRM_RUN``,
   ``PLUGIN_CONFIRM_TITLE``, ``PLUGIN_CONFIRM_MESSAGE``
 - ``build_ui()`` and ``run(sdk, options, log)``
@@ -10,15 +11,20 @@ A plugin is a standalone Python module exposing:
 Command line::
 
     python -m aetherion.plugin_tools compile <plugins_dir> <out_dir>
+    python -m aetherion.plugin_tools check <plugins_dir>
 
-compiles every plugin ``.py`` to a source-less ``.pyc`` in ``<out_dir>`` and
-writes a ``manifest.json`` with each plugin's declared metadata. The app can
-load either bundled ``.py`` plugins or precompiled plugin bundles.
+``compile`` compiles every plugin ``.py`` to a source-less ``.pyc`` in
+``<out_dir>`` and writes a ``manifest.json`` with each plugin's declared
+metadata. ``check`` loads each plugin, validates its metadata, literal
+``PLUGIN_PERMISSIONS`` and ``build_ui()`` schema, and reports the count. The
+app can load either bundled ``.py`` plugins or precompiled plugin bundles.
 """
 import argparse
+import ast
 import importlib.util
 import json
 import py_compile
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -35,6 +41,7 @@ OPTIONAL_METADATA_FIELDS = (
     "PLUGIN_CONFIRM_TITLE",
     "PLUGIN_CONFIRM_MESSAGE",
 )
+PERMISSION_KEYS = ("actions", "network_domains", "storage", "secrets", "background_work")
 
 
 def load_plugin_file(path: Path):
@@ -45,6 +52,138 @@ def load_plugin_file(path: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def literal_permissions_from_source(path: Path) -> Dict[str, Any]:
+    """Read the top-level literal ``PLUGIN_PERMISSIONS`` from source without importing it."""
+    source = Path(path).read_text(encoding="utf-8")
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        raise ValueError(f"Plugin {path.name} has a syntax error: {exc}") from exc
+    for node in tree.body:
+        value_node = None
+        names = []
+        if isinstance(node, ast.Assign):
+            value_node = node.value
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names.append(target.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            value_node = node.value
+            names.append(node.target.id)
+        if "PLUGIN_PERMISSIONS" not in names:
+            continue
+        if value_node is None:
+            raise ValueError(f"Plugin {path.name} has no PLUGIN_PERMISSIONS value")
+        try:
+            value = ast.literal_eval(value_node)
+        except (ValueError, SyntaxError) as exc:
+            raise ValueError(
+                f"Plugin {path.name} PLUGIN_PERMISSIONS must be a static literal"
+            ) from exc
+        if not isinstance(value, dict):
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS must be a dict literal")
+        return value
+    raise ValueError(f"Plugin {path.name} is missing PLUGIN_PERMISSIONS")
+
+
+def _validate_permissions(path: Path, raw: Dict[str, Any]) -> Dict[str, Any]:
+    directories = []
+    for key in ("actions", "network_domains", "secrets"):
+        if key not in raw:
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS missing {key}")
+        value = raw[key]
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS.{key} must be a list of strings")
+    for key in ("storage", "background_work"):
+        if key not in raw:
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS missing {key}")
+        if not isinstance(raw[key], bool):
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS.{key} must be a bool")
+    if "no_step" in raw and not isinstance(raw["no_step"], bool):
+        raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS.no_step must be a bool")
+    return {
+        "actions": list(raw["actions"]),
+        "network_domains": list(raw["network_domains"]),
+        "storage": raw["storage"],
+        "secrets": list(raw["secrets"]),
+        "background_work": raw["background_work"],
+    }
+
+
+def build_ui_schema(module: Any, plugin_name: str = "") -> Dict[str, Any]:
+    """Call ``build_ui()`` and return a validated JSON-serializable UI schema."""
+    build_ui = getattr(module, "build_ui", None)
+    if not callable(build_ui):
+        raise ValueError("Plugin " + (plugin_name or "?") + " missing callable build_ui()")
+    built = build_ui()
+    if hasattr(built, "to_schema") and callable(built.to_schema):
+        schema = built.to_schema()
+    elif isinstance(built, dict):
+        schema = dict(built)
+    else:
+        raise ValueError(
+            "Plugin " + (plugin_name or "?") + " build_ui() must return UIBuilder or a schema dict"
+        )
+    if not isinstance(schema, dict):
+        raise ValueError("Plugin " + (plugin_name or "?") + " build_ui() schema must be a dict")
+    settings = schema.get("settings")
+    if not isinstance(settings, dict):
+        raise ValueError("Plugin " + (plugin_name or "?") + " build_ui() schema missing settings dict")
+    for key, field in settings.items():
+        if not isinstance(key, str) or not isinstance(field, dict):
+            raise ValueError(
+                "Plugin " + (plugin_name or "?") + " build_ui() settings must map names to field dicts"
+            )
+        if "type" not in field or "label" not in field:
+            raise ValueError(
+                "Plugin " + (plugin_name or "?") + f" build_ui() field {key!r} missing type/label"
+            )
+    try:
+        json.dumps(schema)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "Plugin " + (plugin_name or "?") + " build_ui() schema is not JSON-serializable"
+        ) from exc
+    return schema
+
+
+def check_plugin_file(path: Path) -> Dict[str, Any]:
+    """Load and validate one plugin without running ``run()``."""
+    literal_permissions = literal_permissions_from_source(path)
+    module = load_plugin_file(path)
+    info = metadata_from_module(module, path.stem)
+    permissions = _validate_permissions(path, literal_permissions)
+    declared = getattr(module, "PLUGIN_PERMISSIONS", None)
+    if declared != literal_permissions:
+        raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS is not a static top-level literal")
+    schema = build_ui_schema(module, path.stem)
+    if not callable(getattr(module, "run", None)):
+        raise ValueError(f"Plugin {path.name} missing callable run(sdk, options, log)")
+    info["permissions"] = permissions
+    info["settings"] = sorted(schema["settings"].keys())
+    info["module"] = path.stem
+    return info
+
+
+def check_plugins(src_dir: Path) -> List[Dict[str, Any]]:
+    """Load each plugin in ``src_dir`` and validate metadata, permissions and UI schema."""
+    src = Path(src_dir)
+    if not src.is_dir():
+        raise ValueError(f"Plugin directory does not exist: {src}")
+    entries: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for path in sorted(src.glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        info = check_plugin_file(path)
+        plugin_id = info["id"]
+        if plugin_id in seen_ids:
+            raise ValueError(f"Duplicate plugin id: {plugin_id}")
+        seen_ids.add(plugin_id)
+        entries.append(info)
+    return entries
 
 
 def metadata_from_module(module: Any, fallback_name: str = "") -> Dict[str, Any]:
@@ -115,10 +254,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     compile_cmd = sub.add_parser("compile", help="compile .py plugins to .pyc + manifest")
     compile_cmd.add_argument("src_dir")
     compile_cmd.add_argument("out_dir")
+    check_cmd = sub.add_parser(
+        "check", help="validate plugin metadata, permissions and build_ui() schema"
+    )
+    check_cmd.add_argument("src_dir")
     args = parser.parse_args(argv)
     if args.command == "compile":
         manifest = compile_plugins(Path(args.src_dir), Path(args.out_dir))
         print(f"compiled {len(manifest['plugins'])} plugins to {args.out_dir}")
+        return 0
+    if args.command == "check":
+        try:
+            entries = check_plugins(Path(args.src_dir))
+        except ValueError as exc:
+            print(f"plugin check failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"checked {len(entries)} plugins in {args.src_dir}")
         return 0
     return 1
 

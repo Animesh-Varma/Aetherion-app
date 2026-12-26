@@ -41,6 +41,11 @@ sealed interface HubSyncOutcome {
     data class Failure(val message: String) : HubSyncOutcome
 }
 
+sealed interface HubBundleOutcome {
+    data class Success(val bytes: ByteArray, val hash: String) : HubBundleOutcome
+    data class Failure(val message: String) : HubBundleOutcome
+}
+
 interface HubTextFetcher {
     suspend fun get(url: String): String?
 }
@@ -57,6 +62,9 @@ interface PluginHubRepository : HubPluginRegistry {
     fun localSnapshot(): HubSnapshot
     fun isFromCache(): Boolean
     suspend fun sync(): HubSyncOutcome
+
+    /** Explicit on-demand bundle fetch only; metadata [sync] never downloads `.py` code. */
+    suspend fun fetchBundle(manifest: PluginManifest): HubBundleOutcome
 }
 
 /** Resolves authoritative Hub manifests for plugin bundles from the local/cache snapshot. */
@@ -70,6 +78,39 @@ object HubSnapshotPolicy {
 
     fun safeManifestPath(path: String): Boolean = Regex(MANIFEST_PATH_PATTERN).matches(path)
     fun safeReadmePath(path: String): Boolean = Regex(README_PATH_PATTERN).matches(path)
+    fun safePluginFolder(id: String): Boolean = Regex("^[A-Za-z0-9_-]+$").matches(id)
+
+    /** Explicit bundle validation; only called from the on-demand install path, never sync(). */
+    fun validateManifest(manifest: PluginManifest): String? {
+        if (!PluginManifestRepository.validManifest(manifest) ||
+            manifest.source != "hub" ||
+            !manifest.hubReviewed ||
+            !manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)
+        ) {
+            return "This Hub entry cannot be installed as a separate plugin."
+        }
+        if (bundlePath(manifest.id) == null) return "Hub plugin path is not allowed."
+        return null
+    }
+
+    fun validateBundle(manifest: PluginManifest, bytes: ByteArray): String? {
+        validateManifest(manifest)?.let { return it }
+        if (bytes.isEmpty() || bytes.size > PluginFiles.MAX_PLUGIN_BYTES) {
+            return "Hub plugin bundle was empty or too large."
+        }
+        val hash = sha256(bytes)
+        if (!hash.equals(manifest.hash, ignoreCase = true)) {
+            return "Downloaded plugin did not match its Hub manifest hash."
+        }
+        return null
+    }
+
+    fun bundlePath(id: String): String? =
+        if (safePluginFolder(id)) "plugins/$id/$id.py" else null
+
+    fun sha256(bytes: ByteArray): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     internal fun isUsableEntry(entry: HubIndexEntry, manifest: PluginManifest): Boolean =
         manifest.id == entry.id &&
@@ -173,6 +214,21 @@ class CachedPluginHubRepository(
             fromCache = true
         }
         return HubSyncOutcome.Success(next)
+    }
+
+
+    override suspend fun fetchBundle(manifest: PluginManifest): HubBundleOutcome {
+        HubSnapshotPolicy.validateManifest(manifest)?.let { error ->
+            return HubBundleOutcome.Failure(error)
+        }
+        val path = HubSnapshotPolicy.bundlePath(manifest.id)
+            ?: return HubBundleOutcome.Failure("Hub plugin path is not allowed.")
+        val text = fetcher.get(BASE_URL + path)
+            ?: return HubBundleOutcome.Failure("Could not download the plugin bundle from the Hub.")
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val error = HubSnapshotPolicy.validateBundle(manifest, bytes)
+            ?: return HubBundleOutcome.Success(bytes, HubSnapshotPolicy.sha256(bytes))
+        return HubBundleOutcome.Failure(error)
     }
 
     override suspend fun resolve(module: String, bundleHash: String): PluginManifest? {

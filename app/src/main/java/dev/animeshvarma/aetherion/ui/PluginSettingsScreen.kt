@@ -134,7 +134,8 @@ fun PluginSettingsScreen(
     onCloseGifPicker: () -> Unit,
     onRun: (PluginRunApproval) -> Unit,
     onClearLogs: () -> Unit,
-    onCloseProfileView: () -> Unit
+    onCloseProfileView: () -> Unit,
+    onToggleBackgroundAuto: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val listState = rememberLazyListState()
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
@@ -346,6 +347,48 @@ fun PluginSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     PluginBehaviorBadge(plugin)
+                                }
+                                if (plugin.permissions.backgroundWork || plugin.backgroundSyncSeconds > 0) {
+                                    val autoEnabled = plugin.id in state.backgroundAutoPluginIds
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .semantics {
+                                                contentDescription = "plugin-background-auto:${plugin.id}:$autoEnabled"
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Background auto-updates",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = if (plugin.backgroundSyncSeconds > 0) {
+                                                    "Experimental. Separate explicit opt-in; foreground " +
+                                                        "service + notification, adaptive polling with backoff " +
+                                                        "(base ${plugin.backgroundSyncSeconds}s)."
+                                                } else {
+                                                    "Experimental. Requires your explicit opt-in; uses a " +
+                                                        "foreground service + notification."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = autoEnabled,
+                                            onCheckedChange = { checked ->
+                                                onToggleBackgroundAuto(plugin.id, checked)
+                                            },
+                                            enabled = pluginEnabled && !state.running,
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "plugin-background-auto-switch:${plugin.id}"
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }

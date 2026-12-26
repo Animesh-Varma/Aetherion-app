@@ -1,6 +1,7 @@
 package dev.animeshvarma.aetherion.di
 
 import android.content.Context
+import androidx.core.app.NotificationManagerCompat
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -172,6 +173,7 @@ object PluginsModule {
     @Provides
     @Singleton
     fun providePluginActionDispatcher(
+        @ApplicationContext context: Context,
         notesClient: NotesClient,
         notesPickerClient: NotesPickerClient,
         externalJsonClient: ExternalJsonClient,
@@ -195,7 +197,11 @@ object PluginsModule {
             externalJsonClient = externalJsonClient,
             externalTextClient = externalTextClient,
             nowPlayingState = nowPlayingState,
-            foregroundState = appForegroundState
+            foregroundState = appForegroundState,
+            mediaAccessProvider = {
+                NotificationManagerCompat.getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+            }
         )
     }
 }

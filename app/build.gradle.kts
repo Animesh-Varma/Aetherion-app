@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -16,7 +19,7 @@ android {
         applicationId = "dev.animeshvarma.aetherion"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
+        versionCode = 3
         versionName = "0.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -33,6 +36,32 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val props = Properties()
+            val propsFile = File(
+                System.getenv("AETHERION_RELEASE_PROPERTIES")
+                    ?: File(System.getProperty("user.home"), ".config/aetherion/release.properties").absolutePath
+            )
+            if (propsFile.isFile) {
+                propsFile.inputStream().use { props.load(it) }
+            }
+            fun value(env: String, key: String): String? =
+                System.getenv(env)?.takeIf { it.isNotBlank() }
+                    ?: props.getProperty(key)?.takeIf { it.isNotBlank() }
+            val storePath = value("AETHERION_RELEASE_STORE_FILE", "storeFile")
+            val storePass = value("AETHERION_RELEASE_STORE_PASSWORD", "storePassword")
+            val alias = value("AETHERION_RELEASE_KEY_ALIAS", "keyAlias")
+            val keyPass = value("AETHERION_RELEASE_KEY_PASSWORD", "keyPassword")
+            if (storePath != null && storePass != null && alias != null && keyPass != null) {
+                storeFile = file(storePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -40,6 +69,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val props = Properties()
+            val propsFile = File(
+                System.getenv("AETHERION_RELEASE_PROPERTIES")
+                    ?: File(System.getProperty("user.home"), ".config/aetherion/release.properties").absolutePath
+            )
+            if (propsFile.isFile) {
+                propsFile.inputStream().use { props.load(it) }
+            }
+            val hasStore = System.getenv("AETHERION_RELEASE_STORE_FILE")?.isNotBlank() == true ||
+                !props.getProperty("storeFile").isNullOrBlank()
+            if (hasStore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

@@ -60,13 +60,18 @@ data class GifPickerUiState(
     val error: String? = null
 )
 
-enum class PluginConsentAction { OPEN, ENABLE, INSTALL }
+private const val HUB_INSTALL_HOLD_SECONDS = 10
+
+enum class PluginConsentAction { OPEN, ENABLE, INSTALL, HUB_INSTALL, BACKGROUND }
 
 data class PendingPluginConsent(
     val descriptor: PluginDescriptor,
     val action: PluginConsentAction,
     val permissionsExpanded: Boolean = false,
-    val openAfterConfirm: Boolean = false
+    val openAfterConfirm: Boolean = false,
+    val backgroundSyncChanged: Boolean = false,
+    val holdSeconds: Int = 0,
+    val hubEntry: HubPluginEntry? = null
 )
 
 data class PluginsUiState(
@@ -76,6 +81,7 @@ data class PluginsUiState(
     val pluginMessage: String? = null,
     val pluginMessageIsError: Boolean = false,
     val enabledPluginIds: Set<String> = emptySet(),
+    val backgroundAutoPluginIds: Set<String> = emptySet(),
     val selectedPluginId: String? = null,
     val loadedPluginId: String? = null,
     val schema: PluginUiSchema? = null,
@@ -98,6 +104,10 @@ data class PluginsUiState(
     val hubSyncing: Boolean = false,
     val hubMessage: String? = null,
     val hubError: String? = null,
+    val selectedHubPluginId: String? = null,
+    val hubInstalling: Boolean = false,
+    val hubActionMessage: String? = null,
+    val hubActionError: String? = null,
     val hiddenBuiltInCount: Int = 0,
     val pendingConsent: PendingPluginConsent? = null
 )
@@ -148,26 +158,35 @@ class PluginsViewModel @Inject constructor(
                     val visible = all.filterNot { store.isDeleted(it.id) }
                     val hiddenBuiltIns = manifestRepository.bundledManifest()
                         .count { store.isDeleted(it.id) }
+                    val enabled = visible.filter { store.isEnabled(it.id) && !consentRequired(it) }
+                        .map { it.id }
+                        .toSet()
+                    val auto = visible.filter { store.isBackgroundAutoOptIn(it.id) }
+                        .map { it.id }
+                        .toSet()
                     Triple(
                         visible,
-                        visible.filter { store.isEnabled(it.id) && !consentRequired(it) }
-                            .map { it.id }
-                            .toSet(),
+                        Pair(enabled, auto),
                         hiddenBuiltIns
                     )
                 }
             }
-            result.onSuccess { (plugins, enabled, hiddenBuiltIns) ->
+            result.onSuccess { (plugins, enabledAndAuto, hiddenBuiltIns) ->
+                val (enabled, auto) = enabledAndAuto
                 synchronized(lock) {
                     val selected = _state.value.selectedPluginId
                         ?.takeIf { id -> plugins.any { it.id == id } }
+                    val selectedHub = _state.value.selectedHubPluginId
+                        ?.takeIf { id -> _state.value.hubPlugins.any { it.id == id } }
                     _state.value = _state.value.copy(
                         plugins = plugins,
                         loadingPlugins = false,
                         pluginLoadError = if (plugins.isEmpty()) "No installed plugins." else null,
                         enabledPluginIds = enabled,
+                        backgroundAutoPluginIds = auto,
                         hiddenBuiltInCount = hiddenBuiltIns,
-                        selectedPluginId = selected
+                        selectedPluginId = selected,
+                        selectedHubPluginId = selectedHub
                     )
                 }
                 pluginSyncController.refresh()
@@ -253,17 +272,25 @@ class PluginsViewModel @Inject constructor(
             )
         }
         return PluginConsentPolicy.hubConsentRequired(
-            optOut = descriptor.hubReviewed && store.isHubOptOut(),
+            optOut = descriptor.hubReviewed && store.isHubUpdateOptOut(descriptor.id),
             previouslyGranted = store.grantedPermissions(descriptor.id),
             hasStoredConsent = store.hasConsent(
                 descriptor.id,
                 descriptor.version,
                 descriptor.hash,
-                descriptor.permissions
+                descriptor.permissions,
+                descriptor.backgroundSyncSeconds
             ),
-            currentPermissions = descriptor.permissions
+            currentPermissions = descriptor.permissions,
+            previousBackgroundSyncSeconds = store.grantedBackgroundSyncSeconds(descriptor.id),
+            currentBackgroundSyncSeconds = descriptor.backgroundSyncSeconds
         )
     }
+
+    private fun backgroundSyncChanged(descriptor: PluginDescriptor): Boolean =
+        !descriptor.isUnofficial &&
+            store.grantedPermissions(descriptor.id) != null &&
+            store.grantedBackgroundSyncSeconds(descriptor.id) != descriptor.backgroundSyncSeconds
 
     private fun consentExpanded(descriptor: PluginDescriptor): Boolean {
         if (descriptor.isUnofficial) {
@@ -277,7 +304,11 @@ class PluginsViewModel @Inject constructor(
         return descriptor.permissions.expandedFrom(previous)
     }
 
-    private fun recordConsent(descriptor: PluginDescriptor, dontShowAgainForHub: Boolean) {
+    private fun recordConsent(
+        descriptor: PluginDescriptor,
+        dontShowAgainForHub: Boolean,
+        allowBackgroundAuto: Boolean = false
+    ) {
         if (descriptor.isUnofficial) {
             unofficialSessionConsent[descriptor.module] = UnofficialConsentSnapshot(
                 hash = descriptor.hash,
@@ -288,11 +319,15 @@ class PluginsViewModel @Inject constructor(
                 descriptor.id,
                 descriptor.version,
                 descriptor.hash,
-                descriptor.permissions
+                descriptor.permissions,
+                descriptor.backgroundSyncSeconds
             )
-            if (descriptor.hubReviewed && dontShowAgainForHub) {
-                store.setHubOptOut(true)
+            if (descriptor.hubReviewed) {
+                store.setHubUpdateOptOut(descriptor.id, dontShowAgainForHub)
             }
+            val supportsAuto = descriptor.permissions.backgroundWork &&
+                descriptor.backgroundSyncSeconds > 0
+            store.setBackgroundAutoOptIn(descriptor.id, supportsAuto && allowBackgroundAuto)
         }
     }
 
@@ -326,7 +361,8 @@ class PluginsViewModel @Inject constructor(
                         descriptor = descriptor,
                         action = PluginConsentAction.ENABLE,
                         permissionsExpanded = consentExpanded(descriptor),
-                        openAfterConfirm = true
+                        openAfterConfirm = true,
+                        backgroundSyncChanged = backgroundSyncChanged(descriptor)
                     )
                 )
             }
@@ -338,7 +374,8 @@ class PluginsViewModel @Inject constructor(
                     pendingConsent = PendingPluginConsent(
                         descriptor = descriptor,
                         action = PluginConsentAction.OPEN,
-                        permissionsExpanded = consentExpanded(descriptor)
+                        permissionsExpanded = consentExpanded(descriptor),
+                        backgroundSyncChanged = backgroundSyncChanged(descriptor)
                     )
                 )
             }
@@ -512,7 +549,8 @@ class PluginsViewModel @Inject constructor(
                     pendingConsent = PendingPluginConsent(
                         descriptor = descriptor,
                         action = PluginConsentAction.ENABLE,
-                        permissionsExpanded = consentExpanded(descriptor)
+                        permissionsExpanded = consentExpanded(descriptor),
+                        backgroundSyncChanged = backgroundSyncChanged(descriptor)
                     )
                 )
             }
@@ -530,9 +568,11 @@ class PluginsViewModel @Inject constructor(
             val current = _state.value
             val ids = current.enabledPluginIds.toMutableSet()
             ids.remove(descriptor.id)
+            val autoIds = current.backgroundAutoPluginIds - descriptor.id
             val secretKeys = descriptor.permissions.secrets.toSet()
             _state.value = current.copy(
                 enabledPluginIds = ids,
+                backgroundAutoPluginIds = autoIds,
                 values = if (secretKeys.isEmpty()) current.values else current.values - secretKeys,
                 persistedValues = if (secretKeys.isEmpty()) current.persistedValues else current.persistedValues - secretKeys
             )
@@ -550,7 +590,31 @@ class PluginsViewModel @Inject constructor(
         pluginSyncController.refresh()
     }
 
-    fun confirmConsent(dontShowAgainForHub: Boolean) {
+    fun setBackgroundAutoOptIn(pluginId: String, enabled: Boolean) {
+        val descriptor = _state.value.plugins.firstOrNull { it.id == pluginId } ?: return
+        if (descriptor.backgroundSyncSeconds <= 0 || !descriptor.permissions.backgroundWork) return
+        if (enabled && (descriptor.id !in _state.value.enabledPluginIds || consentRequired(descriptor))) return
+        if (!enabled) {
+            store.setBackgroundAutoOptIn(pluginId, false)
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    backgroundAutoPluginIds = _state.value.backgroundAutoPluginIds - pluginId
+                )
+            }
+            pluginSyncController.refresh()
+            return
+        }
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                pendingConsent = PendingPluginConsent(
+                    descriptor = descriptor,
+                    action = PluginConsentAction.BACKGROUND
+                )
+            )
+        }
+    }
+
+    fun confirmConsent(dontShowAgainForHub: Boolean, allowBackgroundAuto: Boolean = false) {
         val pending = _state.value.pendingConsent ?: return
         val descriptor = pending.descriptor
         if (pending.action == PluginConsentAction.INSTALL) {
@@ -563,7 +627,31 @@ class PluginsViewModel @Inject constructor(
             installStaged(staged, descriptor)
             return
         }
-        recordConsent(descriptor, dontShowAgainForHub)
+        if (pending.action == PluginConsentAction.HUB_INSTALL) {
+            val entry = pending.hubEntry
+            synchronized(lock) {
+                _state.value = _state.value.copy(pendingConsent = null)
+            }
+            if (entry == null) return
+            performHubInstall(entry, descriptor, dontShowAgainForHub, allowBackgroundAuto)
+            return
+        }
+        if (pending.action == PluginConsentAction.BACKGROUND) {
+            if (descriptor.id !in _state.value.enabledPluginIds || consentRequired(descriptor)) {
+                synchronized(lock) { _state.value = _state.value.copy(pendingConsent = null) }
+                return
+            }
+            store.setBackgroundAutoOptIn(descriptor.id, true)
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    pendingConsent = null,
+                    backgroundAutoPluginIds = _state.value.backgroundAutoPluginIds + descriptor.id
+                )
+            }
+            pluginSyncController.refresh()
+            return
+        }
+        recordConsent(descriptor, dontShowAgainForHub, allowBackgroundAuto)
         synchronized(lock) {
             _state.value = _state.value.copy(pendingConsent = null)
         }
@@ -579,7 +667,190 @@ class PluginsViewModel @Inject constructor(
                     openPluginInternal(descriptor)
                 }
             }
-            PluginConsentAction.INSTALL -> Unit
+            PluginConsentAction.INSTALL, PluginConsentAction.HUB_INSTALL, PluginConsentAction.BACKGROUND -> Unit
+        }
+    }
+
+    fun openHubPlugin(pluginId: String) {
+        if (_state.value.running) return
+        if (_state.value.hubPlugins.none { it.id == pluginId }) return
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                selectedHubPluginId = pluginId,
+                hubActionMessage = null,
+                hubActionError = null
+            )
+        }
+    }
+
+    fun closeHubPlugin() {
+        if (_state.value.hubInstalling) return
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                selectedHubPluginId = null,
+                hubActionMessage = null,
+                hubActionError = null
+            )
+        }
+    }
+
+    fun requestHubInstall(pluginId: String) {
+        if (_state.value.hubInstalling) return
+        val entry = _state.value.hubPlugins.firstOrNull { it.id == pluginId } ?: return
+        val manifest = entry.manifest
+        fun fail(message: String) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(hubActionMessage = null, hubActionError = message)
+            }
+        }
+        if (!PluginManifestRepository.validManifest(manifest) ||
+            manifest.source != "hub" ||
+            !manifest.hubReviewed ||
+            manifest.id != entry.id
+        ) {
+            fail("This Hub entry is not a valid reviewed manifest.")
+            return
+        }
+        if (!manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)) {
+            fail("This Hub entry is a built-in app plugin and cannot be installed separately.")
+            return
+        }
+        if (manifestRepository.bundledManifest().any { it.id == manifest.id }) {
+            fail("A built-in plugin with this ID is already included in Aetherion.")
+            return
+        }
+        val installed = _state.value.plugins.firstOrNull { it.id == manifest.id }
+        if (installed != null && installed.source == "hub" &&
+            installed.version == manifest.version &&
+            installed.hash.equals(manifest.hash, ignoreCase = true)
+        ) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    hubActionError = null,
+                    hubActionMessage = "Already installed: ${manifest.title} v${manifest.version}."
+                )
+            }
+            return
+        }
+        if (installed != null && installed.source != "hub") {
+            fail("A local plugin with this ID is already installed.")
+            return
+        }
+        val descriptor = manifestRepository.hubDescriptor(manifest)
+        if (consentRequired(descriptor)) {
+            synchronized(lock) {
+                _state.value = _state.value.copy(
+                    hubActionMessage = null,
+                    hubActionError = null,
+                    pendingConsent = PendingPluginConsent(
+                        descriptor = descriptor,
+                        action = PluginConsentAction.HUB_INSTALL,
+                        permissionsExpanded = consentExpanded(descriptor),
+                        backgroundSyncChanged = backgroundSyncChanged(descriptor),
+                        holdSeconds = HUB_INSTALL_HOLD_SECONDS,
+                        hubEntry = entry
+                    )
+                )
+            }
+            return
+        }
+        // Per-plugin opt-out only skips repeat consent for this plugin's update when scopes
+        // and background_sync_seconds are unchanged; the explicit Install click is still required.
+        performHubInstall(
+            entry = entry,
+            descriptor = descriptor,
+            dontShowAgainForHub = true,
+            allowBackgroundAuto = store.isBackgroundAutoOptIn(manifest.id)
+        )
+    }
+
+    private fun performHubInstall(
+        entry: HubPluginEntry,
+        descriptor: PluginDescriptor,
+        dontShowAgainForHub: Boolean,
+        allowBackgroundAuto: Boolean
+    ) {
+        val manifest = entry.manifest
+        val wasUpdate = _state.value.plugins.any { it.id == manifest.id }
+        synchronized(lock) {
+            _state.value = _state.value.copy(
+                hubInstalling = true,
+                hubActionMessage = null,
+                hubActionError = null,
+                pendingConsent = null
+            )
+        }
+        viewModelScope.launch {
+            val prepared: Result<Unit> = withContext(Dispatchers.IO) {
+                val fetched = hubRepository.fetchBundle(manifest)
+                if (fetched is HubBundleOutcome.Failure) {
+                    return@withContext Result.failure(IllegalStateException(fetched.message))
+                }
+                val bytes = (fetched as HubBundleOutcome.Success).bytes
+                val staged = when (val prep = pluginFiles.stageHubBundle(manifest.module, bytes)) {
+                    is PluginPrepareResult.Staged -> prep.staged
+                    is PluginPrepareResult.Failure -> {
+                        return@withContext Result.failure(IllegalStateException(prep.message))
+                    }
+                }
+                val stagedPermissions = PluginRuntime.inspectPluginFile(
+                    context,
+                    staged.tempFile.absolutePath
+                )
+                if (stagedPermissions == null ||
+                    stagedPermissions.signature() != manifest.permissions.signature()
+                ) {
+                    pluginFiles.cancelStaged(staged)
+                    return@withContext Result.failure(
+                        IllegalStateException("Plugin permissions did not match its Hub manifest.")
+                    )
+                }
+                when (val committed = pluginFiles.commitStaged(staged)) {
+                    is PluginImportResult.Failure -> Result.failure(
+                        IllegalStateException(committed.message)
+                    )
+                    is PluginImportResult.Success -> {
+                        val verified = runCatching {
+                            pluginFiles.customFileHash(manifest.module)
+                                .equals(manifest.hash, ignoreCase = true) &&
+                                PluginRuntime.listPlugins(context).any { it.module == manifest.module }
+                        }.getOrDefault(false)
+                        if (!verified) {
+                            pluginFiles.deleteCustomPlugin(manifest.module)
+                            Result.failure(IllegalStateException("Hub plugin verification failed. Nothing was installed."))
+                        } else {
+                            Result.success(Unit)
+                        }
+                    }
+                }
+            }
+            prepared.onSuccess {
+                store.setDeleted(manifest.id, false)
+                recordConsent(descriptor, dontShowAgainForHub, allowBackgroundAuto)
+                synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        hubInstalling = false,
+                        hubActionMessage = if (wasUpdate) {
+                            "Updated ${manifest.title} to v${manifest.version}."
+                        } else {
+                            "Installed ${manifest.title} v${manifest.version} from the Hub."
+                        },
+                        hubActionError = null
+                    )
+                }
+                setEnabled(descriptor, true)
+                loadPlugins()
+            }.onFailure { error ->
+                synchronized(lock) {
+                    _state.value = _state.value.copy(
+                        hubInstalling = false,
+                        hubActionMessage = null,
+                        hubActionError = PluginLogSanitizer.sanitize(
+                            error.message ?: "Could not install Hub plugin."
+                        ).ifBlank { "Could not install Hub plugin." }
+                    )
+                }
+            }
         }
     }
 
@@ -716,7 +987,7 @@ class PluginsViewModel @Inject constructor(
                     secretStore.removeAll(descriptor.id)
                     store.clearPluginState(descriptor.id, descriptor.module)
                     store.setDeleted(descriptor.id, false)
-                    recordConsent(descriptor, dontShowAgainForHub = false)
+                    recordConsent(descriptor, dontShowAgainForHub = false, allowBackgroundAuto = false)
                     setEnabled(descriptor, true)
                     synchronized(lock) {
                         _state.value = _state.value.copy(
@@ -1102,7 +1373,8 @@ class PluginsViewModel @Inject constructor(
                     pendingConsent = PendingPluginConsent(
                         descriptor = descriptor,
                         action = PluginConsentAction.OPEN,
-                        permissionsExpanded = consentExpanded(descriptor)
+                        permissionsExpanded = consentExpanded(descriptor),
+                        backgroundSyncChanged = backgroundSyncChanged(descriptor)
                     )
                 )
             }

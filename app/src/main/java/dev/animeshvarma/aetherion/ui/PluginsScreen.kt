@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -45,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.animeshvarma.aetherion.MainViewModel
@@ -98,13 +103,27 @@ fun PluginsScreen(
     state.pendingConsent?.let { pending ->
         PluginConsentDialog(
             pending = pending,
-            onConfirm = { dontShowAgain -> viewModel.confirmConsent(dontShowAgain) },
+            onConfirm = { dontShowAgain, allowBackgroundAuto ->
+                viewModel.confirmConsent(dontShowAgain, allowBackgroundAuto)
+            },
             onCancel = viewModel::cancelConsent
         )
     }
 
     val selectedPlugin = state.selectedPluginId?.let { id ->
         state.plugins.firstOrNull { it.id == id }
+    }
+    val selectedHub = state.selectedHubPluginId?.let { id ->
+        state.hubPlugins.firstOrNull { it.id == id }
+    }
+    if (selectedHub != null) {
+        HubPluginDetailScreen(
+            entry = selectedHub,
+            state = state,
+            onBack = viewModel::closeHubPlugin,
+            onInstall = { viewModel.requestHubInstall(selectedHub.id) }
+        )
+        return
     }
     if (selectedPlugin != null) {
         PluginSettingsScreen(
@@ -131,7 +150,8 @@ fun PluginsScreen(
             onCloseGifPicker = viewModel::closeGifPicker,
             onRun = viewModel::runPlugin,
             onClearLogs = viewModel::clearLogs,
-            onCloseProfileView = viewModel::closeProfileView
+            onCloseProfileView = viewModel::closeProfileView,
+            onToggleBackgroundAuto = viewModel::setBackgroundAutoOptIn
         )
         return
     }
@@ -224,7 +244,11 @@ fun PluginsScreen(
                 )
             }
             when (selectedTab) {
-                TAB_HUB -> PluginHubTab(state = state, onSync = viewModel::syncHub)
+                TAB_HUB -> PluginHubTab(
+                    state = state,
+                    onSync = viewModel::syncHub,
+                    onOpenHub = viewModel::openHubPlugin
+                )
                 else -> PluginInstalledTab(
                     state = state,
                     listState = installedListState,
@@ -572,15 +596,69 @@ private fun PluginSourceBadge(plugin: PluginDescriptor) {
 @Composable
 private fun PluginConsentDialog(
     pending: PendingPluginConsent,
-    onConfirm: (dontShowAgainForHub: Boolean) -> Unit,
+    onConfirm: (dontShowAgainForHub: Boolean, allowBackgroundAuto: Boolean) -> Unit,
     onCancel: () -> Unit
 ) {
     val plugin = pending.descriptor
     var dontShowAgain by remember(pending) { mutableStateOf(false) }
+    var allowBackgroundAuto by remember(pending) { mutableStateOf(false) }
+    val supportsBackgroundAuto = plugin.permissions.backgroundWork && plugin.backgroundSyncSeconds > 0
+
+    if (pending.action == PluginConsentAction.BACKGROUND) {
+        AlertDialog(
+            onDismissRequest = onCancel,
+            title = { Text("Allow background auto-updates for ${plugin.title}?") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Background auto-updates are experimental. They keep Aetherion's foreground " +
+                            "service and notification active so this plugin can update while the app is " +
+                            "in the background, and may poll its allowed network host with adaptive " +
+                            "backoff when idle."
+                    )
+                    if (plugin.backgroundSyncSeconds > 0) {
+                        Text(
+                            "Base check interval: every ${plugin.backgroundSyncSeconds} seconds while " +
+                                "enabled (adaptive backoff extends the interval when nothing changes)."
+                        )
+                    }
+                    Text(
+                        "You can turn this off at any time in the plugin settings. Disabling the " +
+                            "plugin or changing its scopes/interval requires fresh consent."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onConfirm(false, true) }) { Text("Allow background updates") }
+            },
+            dismissButton = {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        )
+        return
+    }
+
+    val holdSeconds = if (pending.action == PluginConsentAction.HUB_INSTALL) {
+        pending.holdSeconds.coerceAtLeast(0)
+    } else {
+        0
+    }
+    var secondsLeft by remember(pending) { mutableIntStateOf(holdSeconds) }
+    LaunchedEffect(pending) {
+        while (secondsLeft > 0) {
+            delay(1000L)
+            secondsLeft -= 1
+        }
+    }
     val title = when (pending.action) {
         PluginConsentAction.INSTALL -> "Install ${plugin.title}?"
         PluginConsentAction.ENABLE -> "Enable ${plugin.title}?"
         PluginConsentAction.OPEN -> "Allow ${plugin.title}?"
+        PluginConsentAction.HUB_INSTALL -> "Install ${plugin.title} from Hub?"
+        PluginConsentAction.BACKGROUND -> "Allow background auto-updates?"
     }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -606,6 +684,16 @@ private fun PluginConsentDialog(
                     }
                 )
                 ConsentLine("Bundle SHA-256", plugin.hash.ifBlank { "Not available" })
+                if (pending.action == PluginConsentAction.HUB_INSTALL) {
+                    Text(
+                        text = "You opened this plugin page and chose Install. Read the README and " +
+                            "the warning below before installing. The bundle (.py) is downloaded only " +
+                            "now and verified against the manifest SHA-256; it runs in-process on your " +
+                            "device with app permissions and is not sandboxed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -620,7 +708,15 @@ private fun PluginConsentDialog(
                 }
                 if (pending.permissionsExpanded) {
                     Text(
-                        text = "This update asks for additional permissions.",
+                        text = "This update asks for additional permissions or scopes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                if (pending.backgroundSyncChanged) {
+                    Text(
+                        text = "This update changes the background auto-update interval. " +
+                            "Background auto-updates must be opted in again.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -651,9 +747,31 @@ private fun PluginConsentDialog(
                     )
                 } else if (plugin.hubReviewed) {
                     Text(
-                        text = "Hub reviewed means listed in the authoritative Aetherion Hub manifest; it is not a security guarantee.",
+                        text = "Hub reviewed means listed/curated in the authoritative Aetherion Hub; " +
+                            "it is not a security audit or security guarantee.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+                if (supportsBackgroundAuto) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { allowBackgroundAuto = !allowBackgroundAuto },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = allowBackgroundAuto,
+                            onCheckedChange = { allowBackgroundAuto = it }
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Allow background auto-updates for this plugin (separate explicit " +
+                                "opt-in, experimental; foreground service + notification, adaptive " +
+                                "fallback polling). Leave unchecked unless you want it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 if (plugin.hubReviewed) {
                     Row(
@@ -668,22 +786,39 @@ private fun PluginConsentDialog(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Don't show this again for already-consented Hub plugin " +
-                                "updates while their scopes stay the same (new Hub installs still ask)",
+                            text = "Don't show this again for this plugin's Hub updates while its " +
+                                "scopes and background sync interval stay unchanged (new installs, " +
+                                "scope changes and interval changes still ask)",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
+                if (holdSeconds > 0) {
+                    Text(
+                        text = if (secondsLeft > 0) {
+                            "Read this warning. Install will be available in ${secondsLeft}s."
+                        } else {
+                            "You have had time to read this warning. You can install now."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(dontShowAgain) }) {
+            TextButton(
+                onClick = { onConfirm(dontShowAgain, allowBackgroundAuto) },
+                enabled = secondsLeft <= 0
+            ) {
                 Text(
                     when (pending.action) {
                         PluginConsentAction.INSTALL -> "Install"
                         PluginConsentAction.ENABLE -> "Enable"
                         PluginConsentAction.OPEN -> "Continue"
+                        PluginConsentAction.HUB_INSTALL -> if (secondsLeft > 0) "Install (${secondsLeft}s)" else "Install"
+                        PluginConsentAction.BACKGROUND -> "Allow"
                     }
                 )
             }
@@ -768,7 +903,8 @@ private fun PermissionBullet(text: String) {
 @Composable
 private fun PluginHubTab(
     state: PluginsUiState,
-    onSync: () -> Unit
+    onSync: () -> Unit,
+    onOpenHub: (String) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -874,18 +1010,19 @@ private fun PluginHubTab(
             }
         } else {
             items(items = state.hubPlugins, key = { it.id }) { entry ->
-                HubPluginCard(entry)
+                HubPluginCard(entry, onClick = { onOpenHub(entry.id) })
             }
         }
     }
 }
 
 @Composable
-private fun HubPluginCard(entry: HubPluginEntry) {
+private fun HubPluginCard(entry: HubPluginEntry, onClick: () -> Unit) {
     val manifest = entry.manifest
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .semantics { contentDescription = "hub-plugin:${entry.id}" },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -952,6 +1089,227 @@ private fun HubPluginCard(entry: HubPluginEntry) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)
                     )
+                }
+            }
+            Text(
+                text = "Open plugin page →",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HubPluginDetailScreen(
+    entry: HubPluginEntry,
+    state: PluginsUiState,
+    onBack: () -> Unit,
+    onInstall: () -> Unit
+) {
+    val manifest = entry.manifest
+    val installed = state.plugins.firstOrNull { it.id == manifest.id }
+    val bundledBuiltIn = manifest.module.startsWith("plugins.") ||
+        (installed != null && installed.isBuiltIn)
+    BackHandler { if (!state.hubInstalling) onBack() }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        enabled = !state.hubInstalling,
+                        modifier = Modifier.semantics { contentDescription = "hub-plugin-back" }
+                    ) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back to Hub")
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            text = manifest.title.ifBlank { entry.id },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "v${manifest.version} · Hub reviewed",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = padding.calculateTopPadding() + 8.dp,
+                bottom = 28.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "hub_detail_overview") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (manifest.publisher.isNotBlank()) {
+                            Text(
+                                text = "by ${manifest.publisher}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (manifest.description.isNotBlank()) {
+                            Text(
+                                text = manifest.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Hub reviewed means listed/curated in the authoritative Aetherion " +
+                                "Hub; it is not a security audit. Plugins run in-process with app " +
+                                "permissions and are not sandboxed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        ConsentLine("Bundle SHA-256", manifest.hash.ifBlank { "Not available" })
+                    }
+                }
+            }
+            item(key = "hub_detail_readme") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "README",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = entry.readme.trim().ifBlank { "No README is included for this plugin." },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            item(key = "hub_detail_permissions") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Permissions and background behaviour",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        permissionItems(
+                            PluginDescriptor(
+                                module = manifest.module,
+                                id = manifest.id,
+                                title = manifest.title,
+                                description = manifest.description,
+                                version = manifest.version,
+                                publisher = manifest.publisher,
+                                source = "hub",
+                                hubReviewed = true,
+                                hash = manifest.hash,
+                                permissions = manifest.permissions,
+                                backgroundSyncSeconds = manifest.backgroundSyncSeconds
+                            )
+                        ).forEach { PermissionBullet(it) }
+                    }
+                }
+            }
+            item(key = "hub_detail_action") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val installedSame = installed?.source == "hub" &&
+                        installed.version == manifest.version &&
+                        installed.hash.equals(manifest.hash, ignoreCase = true)
+                    when {
+                        bundledBuiltIn -> {
+                            Text(
+                                text = "Bundled as a built-in plugin in this app. Install from the Hub " +
+                                    "is not needed for this entry; it ships with Aetherion.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        installedSame -> {
+                            Text(
+                                text = "Installed from the Hub.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        else -> {
+                            Button(
+                                onClick = onInstall,
+                                enabled = !state.hubInstalling,
+                                modifier = Modifier.semantics { contentDescription = "hub-plugin-install:${entry.id}" }
+                            ) {
+                                if (state.hubInstalling) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Installing…")
+                                } else {
+                                    Text(if (installed != null) "Update from Hub (10s warning)" else "Install from Hub (10s warning)")
+                                }
+                            }
+                            Text(
+                                text = "Install downloads the .py bundle only after the 10-second " +
+                                    "warning/consent; its SHA-256 is verified against this manifest.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    state.hubActionMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    state.hubActionError?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

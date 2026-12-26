@@ -51,7 +51,8 @@ class PluginActionDispatcher(
     private val logSink: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("PLUGINS", message)
     },
-    private val foregroundState: AppForegroundState
+    private val foregroundState: AppForegroundState,
+    private val mediaAccessProvider: () -> Boolean = { false }
 ) {
     suspend fun handle(
         request: PluginActionRequest,
@@ -241,6 +242,7 @@ class PluginActionDispatcher(
             request.requestId,
             buildJsonObject {
                 put("playing", JsonPrimitive(playing))
+                put("media_access", JsonPrimitive(mediaAccessProvider()))
                 if (playing && track != null) {
                     put(
                         "track",

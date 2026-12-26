@@ -188,24 +188,8 @@ object PluginJson {
     fun parseManifest(raw: String): PluginManifest =
         json.decodeFromString(PluginManifest.serializer(), raw)
 
-    fun parseUiSchema(raw: String): PluginUiSchema {
-        val schema = json.decodeFromString(PluginUiSchema.serializer(), raw)
-        if (schema.settings.values.none { field ->
-                isEphemeralType(field.type) && field.persistent
-            }
-        ) {
-            return schema
-        }
-        val normalized = LinkedHashMap<String, PluginUiField>()
-        for ((key, field) in schema.settings) {
-            normalized[key] = if (isEphemeralType(field.type) && field.persistent) {
-                field.copy(persistent = false)
-            } else {
-                field
-            }
-        }
-        return schema.copy(settings = normalized)
-    }
+    fun parseUiSchema(raw: String): PluginUiSchema =
+        json.decodeFromString(PluginUiSchema.serializer(), raw)
 
     fun parseRequest(raw: String): PluginActionRequest {
         val root = json.parseToJsonElement(raw).jsonObject

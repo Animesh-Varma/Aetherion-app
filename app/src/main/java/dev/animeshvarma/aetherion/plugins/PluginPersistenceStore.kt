@@ -57,14 +57,27 @@ object PluginPersistenceCodec {
 
     fun grantedPermissionsKey(pluginId: String): String = "plugins.$pluginId.permissions"
 
-    const val HUB_OPT_OUT_KEY = "plugins.hub.opt_out"
+    fun grantedSyncSecondsKey(pluginId: String): String = "plugins.$pluginId.granted_sync_seconds"
+
+    fun hubUpdateOptOutKey(pluginId: String): String = "plugins.$pluginId.hub_update_opt_out"
+
+    fun backgroundAutoKey(pluginId: String): String = "plugins.$pluginId.background_auto"
 
     fun isEphemeralField(field: PluginUiField): Boolean =
         PluginJson.isEphemeralType(field.type)
 
-    /** Picker selections carry picker session state and are never persisted. */
-    fun isPersistable(field: PluginUiField): Boolean =
-        field.persistent && !isEphemeralField(field)
+    /**
+     * Music/location pickers never persist (session IDs/coordinates stay ephemeral). A GIF
+     * picker may opt in for a non-sensitive config choice (Euterpe's idle GIF) and is
+     * sanitized to gif_media_id/is_sticker by [sanitizePersistedValue].
+     */
+    fun isPersistable(field: PluginUiField): Boolean {
+        if (!field.persistent) return false
+        return when (field.type.lowercase()) {
+            "music_picker", "location_picker" -> false
+            else -> true
+        }
+    }
 
     /** Obvious credential-style field names must not be silently saved as plain settings. */
     fun isSensitiveKey(key: String): Boolean {
@@ -111,6 +124,26 @@ object PluginPersistenceCodec {
         }
     }
 
+    /**
+     * Keep only non-sensitive identifiers for persistent picker values: a persisted GIF is
+     * just `gif_media_id` + optional `is_sticker` (no display title/preview URL).
+     */
+    fun sanitizePersistedValue(field: PluginUiField, value: JsonElement): JsonElement? {
+        if (field.type.equals("gif_picker", ignoreCase = true)) {
+            val obj = value as? JsonObject ?: return null
+            val id = obj["gif_media_id"] as? JsonPrimitive
+            if (id == null || !id.isString || id.content.isBlank()) return null
+            val cleaned = LinkedHashMap<String, JsonElement>()
+            cleaned["gif_media_id"] = JsonPrimitive(id.content.trim())
+            val sticker = obj["is_sticker"] as? JsonPrimitive
+            if (sticker != null && !sticker.isString) {
+                cleaned["is_sticker"] = sticker
+            }
+            return JsonObject(cleaned)
+        }
+        return value
+    }
+
     fun filterPersistent(
         schema: PluginUiSchema,
         values: Map<String, JsonElement>
@@ -120,7 +153,8 @@ object PluginPersistenceCodec {
             val field = schema.settings[key] ?: continue
             if (!isPersistable(field)) continue
             if (!isValidValue(field, value)) continue
-            result[key] = value
+            val sanitized = sanitizePersistedValue(field, value) ?: continue
+            result[key] = sanitized
         }
         return result
     }
@@ -143,7 +177,8 @@ class PluginPersistenceStore(
             val field = schema.settings[key] ?: continue
             if (!PluginPersistenceCodec.isPersistable(field)) continue
             if (!PluginPersistenceCodec.isValidValue(field, value)) continue
-            result[key] = value
+            val sanitized = PluginPersistenceCodec.sanitizePersistedValue(field, value) ?: continue
+            result[key] = sanitized
         }
         return result
     }
@@ -188,42 +223,55 @@ class PluginPersistenceStore(
         clear(moduleName)
         store.remove(PluginPersistenceCodec.enabledKey(pluginId))
         clearConsent(pluginId)
+        store.remove(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId))
     }
 
     fun hasConsent(
         pluginId: String,
         version: String,
         hash: String,
-        permissions: PluginPermissions
+        permissions: PluginPermissions,
+        backgroundSyncSeconds: Int
     ): Boolean = store.getString(PluginPersistenceCodec.consentKey(pluginId)) ==
-        consentSignature(version, hash, permissions)
+        consentSignature(version, hash, permissions, backgroundSyncSeconds)
 
     fun consentSignature(
         version: String,
         hash: String,
-        permissions: PluginPermissions
-    ): String = "$version|$hash|${permissions.signature()}"
+        permissions: PluginPermissions,
+        backgroundSyncSeconds: Int
+    ): String = "$version|$hash|${permissions.signature()}|$backgroundSyncSeconds"
 
     fun saveConsent(
         pluginId: String,
         version: String,
         hash: String,
-        permissions: PluginPermissions
+        permissions: PluginPermissions,
+        backgroundSyncSeconds: Int
     ) {
         store.putString(
             PluginPersistenceCodec.consentKey(pluginId),
-            consentSignature(version, hash, permissions)
+            consentSignature(version, hash, permissions, backgroundSyncSeconds)
         )
         store.putString(
             PluginPersistenceCodec.grantedPermissionsKey(pluginId),
             PluginJson.json.encodeToString(PluginPermissions.serializer(), permissions)
+        )
+        store.putString(
+            PluginPersistenceCodec.grantedSyncSecondsKey(pluginId),
+            backgroundSyncSeconds.toString()
         )
     }
 
     fun clearConsent(pluginId: String) {
         store.remove(PluginPersistenceCodec.consentKey(pluginId))
         store.remove(PluginPersistenceCodec.grantedPermissionsKey(pluginId))
+        store.remove(PluginPersistenceCodec.grantedSyncSecondsKey(pluginId))
+        store.remove(PluginPersistenceCodec.backgroundAutoKey(pluginId))
     }
+
+    fun grantedBackgroundSyncSeconds(pluginId: String): Int? =
+        store.getString(PluginPersistenceCodec.grantedSyncSecondsKey(pluginId))?.toIntOrNull()
 
     fun grantedPermissions(pluginId: String): PluginPermissions? {
         val raw = store.getString(PluginPersistenceCodec.grantedPermissionsKey(pluginId))
@@ -233,9 +281,25 @@ class PluginPersistenceStore(
         }.getOrNull()
     }
 
-    fun isHubOptOut(): Boolean = store.getString(PluginPersistenceCodec.HUB_OPT_OUT_KEY) == "true"
+    fun isHubUpdateOptOut(pluginId: String): Boolean =
+        store.getString(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId)) == "true"
 
-    fun setHubOptOut(enabled: Boolean) {
-        store.putString(PluginPersistenceCodec.HUB_OPT_OUT_KEY, if (enabled) "true" else "false")
+    fun setHubUpdateOptOut(pluginId: String, enabled: Boolean) {
+        if (enabled) {
+            store.putString(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId), "true")
+        } else {
+            store.remove(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId))
+        }
+    }
+
+    fun isBackgroundAutoOptIn(pluginId: String): Boolean =
+        store.getString(PluginPersistenceCodec.backgroundAutoKey(pluginId)) == "true"
+
+    fun setBackgroundAutoOptIn(pluginId: String, enabled: Boolean) {
+        if (enabled) {
+            store.putString(PluginPersistenceCodec.backgroundAutoKey(pluginId), "true")
+        } else {
+            store.remove(PluginPersistenceCodec.backgroundAutoKey(pluginId))
+        }
     }
 }

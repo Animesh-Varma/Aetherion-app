@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +43,7 @@ class PluginAutoSync @Inject constructor(
     private val started = AtomicBoolean(false)
     private val mutex = Mutex()
     private val lastRun = ConcurrentHashMap<String, Long>()
+    private val fallbackMultiplier = ConcurrentHashMap<String, Int>()
     @Volatile private var cachedPlugins: List<PluginDescriptor> = emptyList()
     @Volatile private var lastDiscoveryAt: Long = 0L
     @Volatile private var mediaState = MediaSyncState()
@@ -92,6 +94,7 @@ class PluginAutoSync @Inject constructor(
 
     fun refreshPlugins() {
         lastDiscoveryAt = 0L
+        fallbackMultiplier.clear()
         // A plugin enabled while a local track is already playing must update immediately.
         scope.launch {
             val track = nowPlayingState.track.value
@@ -123,11 +126,13 @@ class PluginAutoSync @Inject constructor(
             !descriptor.isUnofficial &&
             !store.isDeleted(descriptor.id) &&
             store.isEnabled(descriptor.id) &&
+            store.isBackgroundAutoOptIn(descriptor.id) &&
             store.hasConsent(
                 descriptor.id,
                 descriptor.version,
                 descriptor.hash,
-                descriptor.permissions
+                descriptor.permissions,
+                descriptor.backgroundSyncSeconds
             )
 
     private suspend fun runMediaTriggered(idleCheck: Boolean) {
@@ -138,7 +143,14 @@ class PluginAutoSync @Inject constructor(
                     if (!isEligible(descriptor)) continue
                     if ("media.read" !in descriptor.permissions.actions.map { it.lowercase() }) continue
                     lastRun[descriptor.id] = System.currentTimeMillis()
-                    runAuto(descriptor, idleCheck)
+                    fallbackMultiplier[descriptor.id] = 1
+                    val result = runAuto(descriptor, idleCheck)
+                    // A playing local-media event resets backoff; the idle check starts idle backoff.
+                    fallbackMultiplier[descriptor.id] = if (idleCheck) {
+                        AutoSyncBackoffPolicy.nextMultiplier(1, result)
+                    } else {
+                        1
+                    }
                 }
             }
         }
@@ -154,16 +166,18 @@ class PluginAutoSync @Inject constructor(
                     val mediaPlugin = "media.read" in descriptor.permissions.actions.map { it.lowercase() }
                     if (!MediaSyncPolicy.fallbackAllowed(mediaState, mediaPlugin)) continue
                     val last = lastRun[descriptor.id] ?: 0L
-                    if (now - last < descriptor.backgroundSyncSeconds * 1000L) continue
+                    val multiplier = fallbackMultiplier[descriptor.id] ?: 1
+                    if (now - last < AutoSyncBackoffPolicy.intervalMs(descriptor.backgroundSyncSeconds, multiplier)) continue
                     lastRun[descriptor.id] = now
-                    runAuto(descriptor, idleCheck = false)
+                    val result = runAuto(descriptor, idleCheck = false)
+                    fallbackMultiplier[descriptor.id] = AutoSyncBackoffPolicy.nextMultiplier(multiplier, result)
                 }
             }
         }
     }
 
-    private suspend fun runAuto(descriptor: PluginDescriptor, idleCheck: Boolean) {
-        runCatching {
+    private suspend fun runAuto(descriptor: PluginDescriptor, idleCheck: Boolean): JsonElement? {
+        return runCatching {
             val schema = PluginRuntime.loadUi(context, descriptor.module)
             val persisted = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
             if (descriptor.permissions.storage) {
@@ -200,10 +214,10 @@ class PluginAutoSync @Inject constructor(
                     }
                 },
                 onLog = { message -> logCenter.append(descriptor.title, message) }
-            )
+            ).result
         }.onFailure {
             logCenter.append(descriptor.title, "Auto-update failed.")
-        }
+        }.getOrNull()
     }
 
     companion object {

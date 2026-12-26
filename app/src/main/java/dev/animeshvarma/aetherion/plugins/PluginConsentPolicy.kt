@@ -31,18 +31,21 @@ object PluginConsentPolicy {
     ): Boolean = grant != null && currentPermissions.expandedFrom(grant.permissions)
 
     /**
-     * Hub opt-out only skips repeat consent for an already-consented Hub plugin whose scopes
-     * have not expanded. Brand-new Hub installs (no previous grant) and expanded updates still
-     * require consent.
+     * Per-plugin Hub opt-out only skips repeat consent for an already-consented Hub plugin whose
+     * scopes and background_sync_seconds have not changed. Brand-new Hub installs (no previous
+     * grant), expanded scopes, and background-sync changes still require consent.
      */
     fun hubConsentRequired(
         optOut: Boolean,
         previouslyGranted: PluginPermissions?,
         hasStoredConsent: Boolean,
-        currentPermissions: PluginPermissions
+        currentPermissions: PluginPermissions,
+        previousBackgroundSyncSeconds: Int? = null,
+        currentBackgroundSyncSeconds: Int = 0
     ): Boolean {
-        if (previouslyGranted != null && currentPermissions.expandedFrom(previouslyGranted)) {
-            return true
+        if (previouslyGranted != null) {
+            if (currentPermissions.expandedFrom(previouslyGranted)) return true
+            if (previousBackgroundSyncSeconds != currentBackgroundSyncSeconds) return true
         }
         if (optOut && previouslyGranted != null) {
             return false

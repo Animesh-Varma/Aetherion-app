@@ -144,18 +144,19 @@ class PluginPersistenceStoreTest {
     }
 
     @Test
-    fun musicPickerFieldNeverPersistsEvenWhenSchemaMarksPersistent() {
-        val musicField = PluginUiField(
-            type = "music_picker",
-            label = "Music",
-            persistent = true
-        )
-        assertFalse(PluginPersistenceCodec.isEphemeralField(PluginUiField(type = "string")))
-        assertFalse(PluginPersistenceCodec.isPersistable(musicField))
+    fun onlyPersistentGifPickerPersistsAndIsSanitizedToIdAndStickerOnly() {
+        val gifField = PluginUiField(type = "gif_picker", label = "GIF", persistent = true)
+        assertTrue(PluginPersistenceCodec.isPersistable(gifField))
+        assertTrue(PluginPersistenceCodec.isPersistable(PluginUiField(type = "string", persistent = true)))
+        assertFalse(PluginPersistenceCodec.isPersistable(PluginUiField(type = "gif_picker", label = "GIF")))
+        assertFalse(PluginPersistenceCodec.isPersistable(PluginUiField(type = "music_picker", persistent = true)))
+        assertFalse(PluginPersistenceCodec.isPersistable(PluginUiField(type = "location_picker", persistent = true)))
         val schema = PluginUiSchema(
             title = "Synthetic",
             settings = mapOf(
-                "music" to musicField,
+                "gif" to gifField,
+                "music" to PluginUiField(type = "music_picker", persistent = true),
+                "location" to PluginUiField(type = "location_picker", persistent = true),
                 "visibility" to PluginUiField(
                     type = "dropdown",
                     label = "Share with",
@@ -167,39 +168,39 @@ class PluginPersistenceStoreTest {
         )
         val store = MemoryStore()
         val persistence = PluginPersistenceStore(store)
-        val musicValue = JsonObject(
+        val gifValue = JsonObject(
             mapOf(
-                "audio_asset_id" to JsonPrimitive("synthetic-asset"),
-                "browse_session_id" to JsonPrimitive("synthetic-session"),
-                "alacorn_session_id" to JsonPrimitive("synthetic-alacorn")
+                "gif_media_id" to JsonPrimitive("synthetic-gif"),
+                "is_sticker" to JsonPrimitive(false),
+                "title" to JsonPrimitive("Synthetic title"),
+                "preview_url" to JsonPrimitive("https://example.invalid/preview.gif")
             )
         )
         persistence.save(
             "plugins.synthetic",
             schema,
             mapOf(
-                "music" to musicValue,
+                "gif" to gifValue,
+                "music" to JsonObject(mapOf("audio_asset_id" to JsonPrimitive("synthetic-asset"))),
+                "location" to JsonObject(mapOf("latitude" to JsonPrimitive(1.0))),
                 "visibility" to JsonPrimitive("Friends")
             )
         )
         val stored = PluginPersistenceCodec.decode(
             store.getString(PluginPersistenceCodec.storageKey("plugins.synthetic"))
         )!!
+        assertTrue(stored.containsKey("gif"))
+        val storedGif = stored.getValue("gif") as JsonObject
+        assertEquals(setOf("gif_media_id", "is_sticker"), storedGif.keys)
+        assertEquals("synthetic-gif", (storedGif["gif_media_id"] as JsonPrimitive).content)
         assertFalse(stored.containsKey("music"))
+        assertFalse(stored.containsKey("location"))
         assertTrue(stored.containsKey("visibility"))
 
-        store.putString(
-            PluginPersistenceCodec.storageKey("plugins.synthetic"),
-            JsonObject(
-                mapOf(
-                    "music" to musicValue,
-                    "visibility" to JsonPrimitive("Friends")
-                )
-            ).toString()
-        )
         val loaded = persistence.load("plugins.synthetic", schema)
+        assertEquals(setOf("gif_media_id", "is_sticker"), (loaded["gif"] as JsonObject).keys)
         assertFalse(loaded.containsKey("music"))
-        assertEquals("Friends", (loaded["visibility"] as JsonPrimitive).content)
+        assertFalse(loaded.containsKey("location"))
     }
 
     @Test
@@ -279,8 +280,27 @@ class PluginPersistenceStoreTest {
             )
             assertTrue(PluginPersistenceCodec.isValidValue(field, JsonNull))
             assertFalse(PluginPersistenceCodec.isValidValue(field, JsonPrimitive("raw")))
-            assertFalse(PluginPersistenceCodec.isPersistable(field))
         }
+        assertTrue(
+            PluginPersistenceCodec.isPersistable(
+                PluginUiField(type = "gif_picker", label = "GIF", persistent = true)
+            )
+        )
+        assertFalse(
+            PluginPersistenceCodec.isPersistable(
+                PluginUiField(type = "gif_picker", label = "GIF", persistent = false)
+            )
+        )
+        assertFalse(
+            PluginPersistenceCodec.isPersistable(
+                PluginUiField(type = "music_picker", label = "Music", persistent = true)
+            )
+        )
+        assertFalse(
+            PluginPersistenceCodec.isPersistable(
+                PluginUiField(type = "location_picker", label = "Location", persistent = true)
+            )
+        )
     }
 
     @Test
@@ -518,5 +538,46 @@ class PluginSafetyTest {
             "Result unavailable (non-object response).",
             PluginResultSummary.summarize(JsonPrimitive("raw"))
         )
+    }
+}
+
+class PluginConsentStorageTest {
+    private class MemoryStore : PluginKeyValueStore {
+        private val values = mutableMapOf<String, String>()
+        override fun getString(key: String): String? = values[key]
+        override fun putString(key: String, value: String) {
+            values[key] = value
+        }
+        override fun remove(key: String) {
+            values.remove(key)
+        }
+    }
+
+    @Test
+    fun perPluginOptOutAndBackgroundOptInAreIndependentAndConsentIncludesSyncSeconds() {
+        val store = MemoryStore()
+        val persistence = PluginPersistenceStore(store)
+        val perms = PluginPermissions(actions = listOf("notes.create"), backgroundWork = true)
+        persistence.saveConsent("euterpe", "0.0.1", "hash-a", perms, 300)
+        assertTrue(persistence.hasConsent("euterpe", "0.0.1", "hash-a", perms, 300))
+        assertFalse(persistence.hasConsent("euterpe", "0.0.1", "hash-a", perms, 60))
+        assertEquals(300, persistence.grantedBackgroundSyncSeconds("euterpe"))
+
+        persistence.setHubUpdateOptOut("euterpe", true)
+        persistence.setHubUpdateOptOut("set_note", false)
+        assertTrue(persistence.isHubUpdateOptOut("euterpe"))
+        assertFalse(persistence.isHubUpdateOptOut("set_note"))
+        assertFalse(persistence.isHubUpdateOptOut("profile_viewer"))
+
+        persistence.setBackgroundAutoOptIn("euterpe", true)
+        persistence.setBackgroundAutoOptIn("set_note", true)
+        assertTrue(persistence.isBackgroundAutoOptIn("euterpe"))
+        assertTrue(persistence.isBackgroundAutoOptIn("set_note"))
+        persistence.clearConsent("euterpe")
+        assertFalse(persistence.isBackgroundAutoOptIn("euterpe"))
+        assertTrue(persistence.isBackgroundAutoOptIn("set_note"))
+        assertTrue(persistence.isHubUpdateOptOut("euterpe"))
+        persistence.clearPluginState("euterpe", "plugins.euterpe")
+        assertFalse(persistence.isHubUpdateOptOut("euterpe"))
     }
 }

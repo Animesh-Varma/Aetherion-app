@@ -24,7 +24,7 @@ class HubSnapshotTest {
         }
         val euterpe = snapshot.plugins.first { it.id == "euterpe" }
         assertTrue("media.read" in euterpe.manifest.permissions.actions)
-        assertEquals(60, euterpe.manifest.backgroundSyncSeconds)
+        assertEquals(300, euterpe.manifest.backgroundSyncSeconds)
         assertEquals(0, snapshot.plugins.first { it.id == "set_note" }.manifest.backgroundSyncSeconds)
     }
 
