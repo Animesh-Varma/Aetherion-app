@@ -19,7 +19,7 @@ class VendoredSdkSyncTest {
             }
             .toMap()
         assertEquals("Animesh-Varma/Aetherion-SDK", manifest["source"])
-        assertEquals("15c6721", manifest["commit"])
+        assertEquals("bbe66e2", manifest["commit"])
 
         val allTreeFiles = ((File(root, "aetherion").walkTopDown().toList() +
             File(root, "plugins").walkTopDown().toList()))

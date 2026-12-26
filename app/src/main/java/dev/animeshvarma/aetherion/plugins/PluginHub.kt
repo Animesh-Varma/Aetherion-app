@@ -138,7 +138,9 @@ class CachedPluginHubRepository(
         val index = HubSnapshotPolicy.parseIndex(indexText)
             ?: return HubSyncOutcome.Failure("Plugin Hub index was not valid.")
         val entries = mutableListOf<HubPluginEntry>()
+        val seenIds = mutableSetOf<String>()
         for (item in index.plugins) {
+            if (!seenIds.add(item.id)) continue
             if (!HubSnapshotPolicy.safeManifestPath(item.manifest)) continue
             if (item.readme.isNotBlank() && !HubSnapshotPolicy.safeReadmePath(item.readme)) continue
             val manifestText = fetcher.get(BASE_URL + item.manifest) ?: continue

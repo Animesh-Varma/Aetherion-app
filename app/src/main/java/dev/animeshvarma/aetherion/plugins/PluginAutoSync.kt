@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,6 +45,7 @@ class PluginAutoSync @Inject constructor(
     @Volatile private var cachedPlugins: List<PluginDescriptor> = emptyList()
     @Volatile private var lastDiscoveryAt: Long = 0L
     @Volatile private var mediaState = MediaSyncState()
+    private val mediaGeneration = AtomicLong(0L)
     private var idleJob: Job? = null
 
     fun start() {
@@ -51,6 +53,7 @@ class PluginAutoSync @Inject constructor(
         scope.launch {
             nowPlayingState.track.collect { track ->
                 if (track != null && track.playing) {
+                    mediaGeneration.incrementAndGet()
                     mediaState = MediaSyncPolicy.onPlaying()
                     idleJob?.cancel()
                     idleJob = null
@@ -59,12 +62,18 @@ class PluginAutoSync @Inject constructor(
                     val next = MediaSyncPolicy.onNotPlaying(mediaState)
                     if (next.idleScheduled && idleJob?.isActive != true) {
                         mediaState = next
+                        val startedAt = mediaGeneration.get()
                         // Give local playback 2 minutes to resume before switching the Note to idle.
                         idleJob = scope.launch {
                             delay(IDLE_GRACE_MS)
-                            if (nowPlayingState.track.value?.playing != true) {
+                            if (
+                                mediaGeneration.get() == startedAt &&
+                                nowPlayingState.track.value?.playing != true
+                            ) {
                                 runMediaTriggered(idleCheck = true)
-                                mediaState = MediaSyncPolicy.afterIdleCheck()
+                                if (mediaGeneration.get() == startedAt) {
+                                    mediaState = MediaSyncPolicy.afterIdleCheck()
+                                }
                             }
                         }
                     } else {

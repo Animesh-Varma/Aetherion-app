@@ -389,22 +389,25 @@ def run(
             and source == "lastfm"
             and track is not None
             and _LAST_LOCAL_TRACK is not None
-            and (
+        ):
+            fallback_key = (
                 _normalize_track_part(track.get("title", "")),
                 _normalize_track_part(track.get("artist", "")),
-            ) == _LAST_LOCAL_TRACK
-        ):
-            # The public feed still shows the last track that was played locally; keep the idle note.
-            return {
-                "ok": True,
-                "action": "notes.create",
-                "status": "SUCCESS",
-                "message": "Ignoring previously played local track.",
-                "skipped": True,
-                "has_music": False,
-                "has_gif": False,
-                "playing": True,
-            }
+            )
+            if fallback_key == _LAST_LOCAL_TRACK:
+                # The public feed still shows the last track that was played locally; keep the idle note.
+                return {
+                    "ok": True,
+                    "action": "notes.create",
+                    "status": "SUCCESS",
+                    "message": "Ignoring previously played local track.",
+                    "skipped": True,
+                    "has_music": False,
+                    "has_gif": False,
+                    "playing": True,
+                }
+            # A different fallback track was accepted, so the stale local track is no longer recent.
+            _LAST_LOCAL_TRACK = None
 
         signature_payload = {
             "username": username,
