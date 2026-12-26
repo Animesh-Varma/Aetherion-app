@@ -65,8 +65,8 @@ interface HubPluginRegistry {
 }
 
 object HubSnapshotPolicy {
-    private const val MANIFEST_PATH_PATTERN = "^plugins/[A-Za-z0-9_.-]+/manifest\\.json$"
-    private const val README_PATH_PATTERN = "^plugins/[A-Za-z0-9_.-]+/README\\.md$"
+    private const val MANIFEST_PATH_PATTERN = "^plugins/[A-Za-z0-9_-]+/manifest\\.json$"
+    private const val README_PATH_PATTERN = "^plugins/[A-Za-z0-9_-]+/README\\.md$"
 
     fun safeManifestPath(path: String): Boolean = Regex(MANIFEST_PATH_PATTERN).matches(path)
     fun safeReadmePath(path: String): Boolean = Regex(README_PATH_PATTERN).matches(path)
