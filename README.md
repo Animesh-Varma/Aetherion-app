@@ -1,314 +1,211 @@
-# AETHERION
+# Aetherion
 
-**Local-first Android automation host for native protocol research, Notes automation, and embedded Python scripts.**
+**A local-first Android host for native Instagram protocol work and Python plugins.**
 
-> [!NOTE]
-> **Pre-release `v0.0.2-poc`**
->
-> Aetherion is an early Proof-of-Concept (PoC) alpha. This README documents the `v0.0.2-poc` pre-release: native login using the captured v460 CAA flow with embedded Cronet, native Notes read/create/delete, normal session warm-up traffic, and an app-hosted Python Scripts tab powered by Chaquopy.
->
-> It is **not production-ready**. Protocol behaviour is inferred from observed client traffic and can change without notice. Use it only on a device and test account you own, for security research and protocol analysis, in accordance with applicable platform terms. Read [Known limitations](#known-limitations) before building or running it.
->
-> **Development after `v0.0.2-poc`:** `master` now has a **Plugins** manager with **Hub** and **Installed** tabs (the Hub repository is not online yet), per-plugin enable/disable switches, plugin settings pages showing the Python-declared version, and two bundled plugins: **Profile Viewer** and **Set Note**. Set Note now covers text, song search, location search, GIF search, color styles, audience and comments, and injects real read-only composer activity before sharing. These are not in the published `v0.0.2-poc` APK; they are queued for the next pre-release. Current unit tests: 173.
+> **Status:** pre-release `v0.0.2-poc` is published; `master` also contains unreleased
+> Plugin Manager and detailed Note composer work queued for the next pre-release.
+> Aetherion is an early proof of concept for a device you own and a test account you control.
+> It is not production-ready, not undetectable, and not a general automation platform.
 
-[![Version](https://img.shields.io/badge/Version-v0.0.2--poc-blue?style=flat-square&logo=android)](#)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)](LICENSE)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-purple.svg?style=flat-square&logo=kotlin)](#)
-[![Jetpack Compose](https://img.shields.io/badge/UI-Material_3-4285F4?style=flat-square&logo=jetpackcompose)](#)
+## What it is
 
-Aetherion explores an on-device alternative to browser automation and static API wrappers: a native Android host that derives device telemetry from the runtime, keeps cryptographic material in Android Keystore, performs the observed Instagram login handshake locally, and exposes typed actions to an embedded Python SDK. The long-term direction is a local automation host with a plugin/SDK layer; the current release is a focused PoC covering login, Notes, read-only session warm-up, and the Scripts runtime.
+Aetherion is an Android app that signs in to Instagram with native protocol requests (no web
+login), keeps the session and device keys on-device, runs read-only session warm-up traffic,
+supports native Notes, and hosts Python plugins through Chaquopy. It is the first real PoC of
+this approach: native login → warm session → native Notes with real composer pickers → built-in
+plugins.
 
----
+Repositories:
 
-<h3 align="center">Contents</h3>
+- **Aetherion-app** (this repo) — Android host, UI, native transport/protocol, plugin manager.
+- **Aetherion-SDK** — Python SDK, UI schema, action contract, plugin tooling
+  (https://github.com/Animesh-Varma/Aetherion-SDK).
+- **Aetherion-hub** — planned plugin repository; currently empty/not online
+  (https://github.com/Animesh-Varma/Aetherion-hub).
 
-<p align="center">
-  <a href="#current-release">Current release</a> •
-  <a href="#architecture">Architecture</a> •
-  <a href="#features">Features</a> •
-  <a href="#how-it-works">How it works</a> •
-  <a href="#build-and-run">Build and run</a> •
-  <a href="#known-limitations">Known limitations</a> •
-  <a href="#technical-stack">Tech stack</a> •
-  <a href="#license-and-third-party-components">License</a> •
-  <a href="#disclaimer">Disclaimer</a>
-</p>
+## Released in `v0.0.2-poc`
 
----
+The published `v0.0.2-poc` pre-release (`RELEASE-NOTES-v0.0.2-poc.md` is frozen) included:
 
-## Current release
+- Native v460 CAA login with Android Keystore attestation and embedded Cronet transport.
+- Native Notes read/create/delete, including text, custom styles, music, location, GIF and
+  Close Friends, live-tested against a test account.
+- Read-only normal session warm-up after profile load.
+- Original Scripts tab with embedded Python 3.14 (Chaquopy) and the `notes_test` form.
+- 146 unit tests at that release.
 
-`v0.0.2-poc` is a pre-release PoC. The release notes are in
-[RELEASE-NOTES-v0.0.2-poc.md](RELEASE-NOTES-v0.0.2-poc.md).
+## Unreleased on `master` (next pre-release)
 
-The following has been exercised against a live test account on one rooted physical Android test
-device, with unit tests in this repository:
+- **Plugins manager** replacing the Scripts tab:
+  - **Installed** tab with plugin cards, an enable/disable switch, a clickable
+    Enabled/Disabled status control, **Settings** and **Delete**.
+  - **Hub** tab is present but the Hub repository is not online; it shows a neutral "not
+    available in this build" panel.
+  - **Settings** opens each plugin's hosted UI; system Back and the top-bar Back behave the
+    same, including nested Profile Viewer and picker dialogs.
+  - **Add plugin** imports a local `.py` or `.pyc` plugin file into app-private storage after
+    a warning and a consent sheet; custom plugins are not sandboxed.
+- **Plugin metadata authority and labels**:
+  - **Built-in** plugins are described only by the app-owned manifest
+    (`app/src/main/assets/plugins_manifest.json`), including title, version, publisher,
+    description, action labels and scopes.
+  - **Hub-reviewed** plugins would use the authoritative manifest fetched from the Aetherion
+    Hub registry; the host checks the bundle SHA-256 against that manifest. The Hub is not
+    online in this build, so no plugin currently receives this label or can claim it by
+    editing Python constants.
+  - **Unofficial/custom** plugins show `Unofficial — at your own risk`, no publisher/version
+    from Python constants, and the imported file's SHA-256 hash.
+  - Labels are quiet inline text with accessibility descriptions, not colour-only ticks or
+    bright verification badges. `Hub reviewed` means "listed in the authoritative Aetherion
+    Hub manifest", not a security guarantee.
+  - Python `PLUGIN_TITLE` / `PLUGIN_VERSION` / `PLUGIN_AUTHOR` / `PLUGIN_ID` values are never
+    trusted by the app for display, authorship, versioning or verification.
+- **Install/enable consent and scopes**:
+  - Before enabling or installing a plugin, a consent sheet lists title, version (or
+    Unverified), publisher (or Unverified), source, bundle SHA-256, and declared scopes
+    (host actions, network domains, storage, secrets), with the in-process Python/no-sandbox
+    warning and an unofficial-at-your-own-risk warning for non-Hub plugins.
+  - Only Hub-reviewed plugins offer the persisted **"Don't show this again for Hub plugin
+    installs/updates"** checkbox. Unofficial/custom plugins never offer that opt-out, and
+    updates that expand permissions re-prompt.
+  - The host enforces declared actions (`notes.read`, `notes.create`, `notes.delete`,
+    `profile.read`) and exact HTTPS network domains (`net.get_json`). Per-run write approval
+    is separate and still required for notes writes.
+  - Disabling or deleting a plugin revokes its consent/grant and removes its stored secrets
+    and saved settings. Last.fm API keys use encrypted storage backed by Android Keystore
+    (AES-GCM), excluded from backup.
+- **Euterpe** (`euterpe`): the Last.fm scrobbling plugin named for the Greek Muse of music and
+  lyric poetry. Reads now-playing/recent tracks through an allowlisted external JSON client
+  (`ws.audioscrobbler.com`) and updates a Note using a text template, optional Instagram
+  music attachment, theme, and idle text/GIF/theme fallbacks. Requires the user's Last.fm API
+  key and username; permissions are `notes.read`, `notes.create`,
+  `ws.audioscrobbler.com`, settings storage and the `api_key` secret.
+- **Profile Viewer** (`profile_viewer`): username lookup and in-app profile viewer with avatar,
+  bio, links, highlights and posts grid. Private profiles are viewable when the account is a
+  mutual; the app does not block private data that Instagram returns to a mutual follower.
+- **Set Note** (`set_note`): fuller composer with note text, native music suggestions and live
+  song search, location search, GIF search, color style swatches, audience and comments.
+  Selected pickers are ephemeral and never persisted.
+- **Composer activity**: before an approved note create, the host performs real read-only
+  composer preload calls with varied subsets/order and jittered delays and logs each step in
+  the plugin Activity log, followed by "Composer ready." and the note result.
+- **Native flow polish**: request ordering and captured form shapes are kept; composer preloads
+  vary order/subset and delays, and useful read-only warm-up steps are jittered/ordered
+  differently across sessions. Profile/logs/plugins navigation preserves drafts and uses
+  system Back.
+- **Tests:** see current suite count in the build output; run `./gradlew testDebugUnitTest`.
 
-- **Native v460 CAA login** — completed on-device using the captured login flow, Keystore-backed
-  attestation material, and embedded Cronet. Resulting session cookies and profile data persisted
-  on-device; profile hydration succeeded.
-- **Native Notes API** — read (profile note, inbox tray, own note), create (text, colour/custom
-  style, visibility including Close Friends, music, location, GIF), and delete. Music, location,
-  GIF, Close Friends, and delete flows were exercised live and cleaned up.
-- **Normal session warm-up** — read-only follower/feed/DM-inbox-adjacent requests run after
-  login/profile load so a fresh session is not only a login request. No mutations are sent by
-  the warm-up, which stops on the first failure.
-- **Scripts tab** — embedded Python 3.14 runtime via Chaquopy; the bundled `notes_test` script
-  renders a dynamic 27-field schema (9 persistent fields), dispatches SDK actions to the Kotlin
-  host, requires per-run approval for write actions, and shows logs/results.
-- **Unit tests** — 146 tests covering login parsing/payloads, attestation, Notes parsing,
-  warm-up sequencing, scripts schema/transport/persistence, and header/crypto utilities.
-  (`master` after `v0.0.2-poc` now has 173 tests covering the Plugins manager, pickers, and
-  composer activity.)
+## Verified live vs limitations
 
-What was **not** verified broadly: behaviour across other devices, Android versions, regions,
-accounts, or network conditions; all Notes variants (for example every custom emoji/theme
-combination); 2FA login; and reliability under platform rate limiting or schema drift. See
-[Known limitations](#known-limitations).
+Live verification is intentionally narrow: one rooted physical Android test device, one test
+account for login/profile/note tests and a spare account in temporary package clones. Verified
+areas include native login/session hydration, Notes variants and cleanup, profile viewing,
+music suggestions/search, location search, GIF search, style selection, composer activity
+logging, note create + verified delete, plugin discovery/settings, built-in metadata labels,
+enable consent/re-prompt, custom file import/delete, masked secret fields, and on-device
+encrypted secret storage/removal in the temp package. Last.fm external network behaviour and
+permission enforcement are covered by unit/fake tests and local Python host checks; no real
+Last.fm account/API key was used live.
 
----
+Known limitations:
+
+- Only Notes writes are exposed (no DMs, follows, comments on posts, publishing posts/reels or
+  Stories).
+- 2FA login is not supported.
+- In-process Python plugins are **not sandboxed** and run with the app process's access;
+  custom/unofficial plugins are used entirely at your own risk. Only add plugin files you
+  trust.
+- The Aetherion Hub is empty/offline. There is no live Hub manifest fetch or signed
+  allowlist verification yet; the host interface and hash check are in place for when the
+  Hub/verification method is provided. All bundled plugins are labelled **Built-in**, never
+  **Hub reviewed**.
+- Last.fm external access needs a real API key for live testing; only a narrow HTTPS
+  allowlist (`ws.audioscrobbler.com`) is reachable through the host network action.
+- No background daemon, scheduled automation, multi-account switching, or broad device coverage.
+- Debug-only 64-bit APK (arm64-v8a + x86_64); release signing/ABI packaging pending.
+- Protocol behaviour can change; no claim of avoiding platform enforcement or account risk.
 
 ## Architecture
 
 ```
-Aetherion-app (this repository)
-├─ Kotlin / Jetpack Compose host
-│  ├─ Native login flow + Android Keystore attestation
-│  ├─ Cronet first-party transport + OkHttp/Retrofit stack
-│  ├─ Native Notes API, payload builders, picker helpers, warm-up
-│  ├─ Plugins manager (Hub + Installed, enable/disable, settings) + approval gate
-│  └─ Embedded Python 3.14 runtime (Chaquopy 17.2)
-│
-├─ Aetherion-SDK (vendored snapshot under app/src/main/python/aetherion/)
-│  ├─ Typed action contract (READ / WRITE)
-│  ├─ UI schema builder (fields, pickers, styles, persistent values)
-│  └─ Notes/profile modules + plugin metadata/contract + plugin compile CLI
-│
-└─ Plugins (app/src/main/python/plugins/)
-   └─ Bundled Python plugins: profile_viewer.py, set_note.py
+Aetherion-app
+├─ Kotlin / Compose UI (Login, Profile, Logs, Plugins)
+├─ Native transport: Cronet first-party path + OkHttp/Retrofit, signature/header stack
+├─ Protocol packages: network/, notes/, profile/, plugins/
+├─ Plugin manager: module discovery, authoritative manifests (app-owned / Hub),
+│  consent + scope enforcement, bundled + private custom plugins, enable/disable,
+│  delete, Keystore-encrypted secrets, settings host, per-run approval gate
+└─ Embedded Python 3.14 runtime (Chaquopy) + vendored Aetherion-SDK snapshot
+
+Aetherion-SDK
+├─ UI schema fields/pickers, action envelope contract
+├─ Notes/Profile/Net modules, plugin metadata + PluginLogger
+└─ plugin_tools compile command → .pyc + manifest.json
+
+Aetherion-hub (future)
+└─ Authoritative plugin manifests + bundles for Hub-reviewed plugins (offline/empty)
 ```
 
-- **`Aetherion-app` (this repository):** the Android host. It owns device telemetry, login,
-  session persistence, network transport, host-side action classification/approval, Notes
-  operations, warm-up, and the Compose UI.
-- **`Aetherion-SDK`** ([Animesh-Varma/Aetherion-SDK](https://github.com/Animesh-Varma/Aetherion-SDK)):
-  the Python SDK and action contract. A snapshot is bundled into the app at build time; the SDK
-  validates and builds action envelopes, while the Kotlin host is authoritative for permissions,
-  approvals, and execution.
-- **`Aetherion-Hub` (not online yet):** the planned plugin repository/ecosystem layer. The
-  Plugins → Hub tab attempts to use a hub source and currently shows an offline state; bundled
-  plugins live under Installed until the hub repository comes online.
-
----
-
-## Features
-
-- **Dynamic device profile:** reads hardware/network/display capabilities from the Android
-  runtime instead of relying on hardcoded fingerprints.
-- **Native login transport:** captured v460 CAA login flow over embedded Cronet, with the
-  observed pre-login bootstrap/attestation requests and session cookie persistence.
-- **Android Keystore cryptography:** hardware-backed key generation and signing; USDID/ZCA
-  attestation headers; `#PWD_INSTAGRAM:4` password payload encryption via BouncyCastle.
-- **Normal session warm-up:** best-effort read-only requests after profile load (reels tray,
-  feed timeline, latest reel media, icebreakers, pending-request preview, Notes inbox tray,
-  optional news inbox) with jitter and fail-stop behaviour.
-- **Native Notes API:**
-  - Read: `notes.parse` (profile, inbox tray, own scope); profile-note data and inbox-tray
-    parsing, sparse-tray merge, and cached own-note ID.
-  - Create: text and attachments (music, location, GIF), colours/custom themes, visibility
-    (`ALL`, `FRIENDS`, `CLOSE_FRIENDS`), comments toggle, and captured enum/constants.
-  - Delete: own note by ID.
-  - Picker/search helpers for music, location, GIF, and Close Friends list reading (Close Friends
-    membership mutations are intentionally not exposed).
-  - Host-side action registry marks Notes writes `SIDE_EFFECT_WRITE`/`DELETE`; a valid approval
-    grant for that exact action is required before the handler executes a write.
-- **Plugins manager (current `master`):** the **Plugins** tab has **Hub** and **Installed**
-  tabs. Installed lists bundled Python plugins with their Python-declared version, an
-  enable/disable switch, and a **Settings** page that renders the plugin's own schema form
-  (with a single primary action, per-run confirmation for writes, status banner and activity
-  log). Disabled plugins cannot run. **Hub** is wired to a repository source that is not online
-  yet, so it shows an offline state with a retry action. The two bundled plugins are
-  **Profile Viewer** (username lookup and in-app profile viewer) and **Set Note**: text, native
-  song search, location search, GIF search, color styles, audience and comments. Before an
-  approved note is shared, the host performs real read-only note-composer preload requests
-  (listening activity, linked account check, music shelf, composer details, profile info, music
-  filters) and shows each completed step in the Activity log. The published `v0.0.2-poc` APK
-  has the earlier single `notes_test` 27-field form.
-- **Protocol inspection:** Material 3 Login/Profile/Logs/Plugins UI, integrated network log
-  drawer with filtering/copy/clear, live sequence progress, Preview demo mode, and a local
-  Saved Secrets viewer for auditing device/session material stored on the device.
-
----
-
-## How it works
-
-### 1. Native login
-
-The app reproduces the observed Instagram v460 direct login sequence on-device. In outline:
-
-1. **Pre-login bootstrap:** device/config and integrity/attestation setup, including Android
-   Keystore challenge/key operations and server-issued attestation material.
-2. **Login request:** password payload formatted for `#PWD_INSTAGRAM:4`, signed/attested
-   headers attached, and the request sent through the embedded Cronet transport.
-3. **Session hydration:** session cookies are stored locally; account profile and normal
-   read-only session traffic follow.
-
-Attestation material, service tokens, and session cookies stay on the device. Detailed protocol
-research and capture notes are maintained in the project's private workbench repository and are
-not part of this repository.
-
-### 2. Notes API
-
-Notes use the captured v460 GraphQL/REST operation shapes. The Kotlin `notes/` package provides
-typed models, payload builders, response/error mapping, and an action handler. The SDK exposes
-`notes.parse`, `notes.create`, and `notes.delete`; `examples/plugins/notes_test.py` in the SDK
-remains a developer fixture covering the captured Notes options. The Set Note plugin
-(`plugins/set_note.py`) provides user-facing note sharing with music search, location search,
-GIF search, color styles, audience and comments. Writes require explicit per-run approval from
-the Plugins UI.
-
-The `profile/` package adds read-only username lookup (`users/{username}/usernameinfo/`),
-profile info, highlights, and feed helpers for the in-app **Profile Viewer** plugin. The SDK
-`profile.get` action returns only the display fields needed by that viewer and is classified
-READ by the host dispatcher.
-
-### 3. Embedded Python / Plugins
-
-`app/src/main/python/` contains the vendored Aetherion SDK snapshot (pinned in
-`app/src/main/python/VENDORED_SDK.txt`), `aetherion_host.py` (Kotlin↔Python bridge), and the
-bundled plugins `plugins/profile_viewer.py` and `plugins/set_note.py`. Each plugin declares its
-own metadata (`PLUGIN_ID`, `PLUGIN_TITLE`, `PLUGIN_DESCRIPTION`, `PLUGIN_VERSION`, action label
-and optional confirmation text) in Python, plus `build_ui()` and `run()`. The host discovers
-plugin modules under the Python `plugins` package (or a compiled plugin manifest), renders the
-declared schema, and dispatches actions to Kotlin handlers that classify READ/WRITE operations
-and enforce approval. The SDK also provides `aetherion.plugin_tools compile` to precompile
-`.py` plugins to `.pyc` files with a `manifest.json`. Plugin options marked persistent are saved
-in app-private SharedPreferences; non-persistent values reset on each run. Picker selections
-(song, location, GIF) are ephemeral and never persisted; the music picker loads suggested tracks
-or live search results from the host, and the user never types raw IDs.
-
-### 4. Local-only storage
-
-Device/account secrets required for the session are stored in app-private storage on the device
-and excluded from Android backup/data extraction. No cloud service is part of Aetherion; the app
-only talks directly to first-party Instagram endpoints and the network is used for that purpose.
-
----
+The app is the authority for metadata, permissions and approval: plugin-supplied action
+types and Python metadata constants are ignored; scopes come from the authoritative manifest
+(for Hub plugins) or are enforced as declared for unofficial plugins; Notes writes need a
+fresh per-run grant; and plugin logs are sanitized. Plugin Python runs in-process today, so
+treat custom plugins as trusted code — there is no sandbox.
 
 ## Build and run
 
-### Requirements
+Requirements:
 
-- JDK 17+
-- Android SDK with `compileSdk 35` / `targetSdk 36` (Android Studio Ladybug or newer)
-- A Python 3.14 interpreter for Chaquopy. By default the build invokes `python3.14` on `PATH`;
-  set `AETHERION_PYTHON=/path/to/python3.14` to override it
-- An Android device or emulator with API 29+; a real device is required for meaningful
-  protocol/login testing
-
-### Commands
+- JDK 17+ and Android SDK (`compileSdk 35`, `targetSdk 36`, `minSdk 29`).
+- Python 3.14 for Chaquopy (`python3.14` on PATH, or set `AETHERION_PYTHON=/path/to/python3.14`).
+- A connected Android device/emulator (debug builds use 64-bit ABIs: `arm64-v8a`, `x86_64`).
 
 ```bash
-# Run JVM unit tests
-./gradlew testDebugUnitTest
-
-# Build the debug APK (arm64-v8a + x86_64; includes embedded Python + Cronet)
-./gradlew assembleDebug
-
-# Install on a connected device (replace serial if needed)
-adb -s <device-serial> install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest --offline
+./gradlew assembleDebug --offline
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The debug APK is large because it embeds the Python 3.14 runtime (Chaquopy) and Cronet. The
-current debug build is 64-bit only (`arm64-v8a`, `x86_64`). Release signing and final ABI
-packaging are pending (see Known limitations).
+The debug APK is large (~95 MB) because it embeds the Python 3.14 runtime (Chaquopy) and
+Cronet. Signing/packaging for release remains pending.
 
-### First run
+### First run / demo path
 
-1. Open the app. Only normal install-time permissions are declared (internet/network state/Wi-Fi
-   state), so no runtime permission dialog is expected.
-2. Enter a test account's credentials and tap **Log in** (or use **Preview demo UI** for an
-   offline UI preview).
-3. After login completes, profile data, logs, and the Plugins tab become available.
-4. Open **Plugins → Installed**, open **Settings** for **Profile Viewer** (enter a username and
-   open the profile in Aetherion) or **Set Note** (write a note, optionally search/pick music,
-   a location or a GIF, choose a style and audience, then confirm **Share note**). Use the
-   switch on an installed plugin to disable or re-enable it.
+1. Install and open the app; only normal install-time network permissions are declared.
+2. Log in with a test account (or use Preview demo mode offline).
+3. Profile/Logs/Plugins tabs appear. Open **Plugins → Installed**.
+4. Open **Profile Viewer → Settings**, enter a username, tap **Open profile**. System Back
+   returns to Settings and then to Installed; the list/draft is preserved.
+5. Open **Set Note → Settings**; write text, pick music/search, location, GIF, style, audience
+   and comments, then **Share note**. The confirmation uses the real action label; Activity
+   shows real read-only composer preloads before the note result.
+6. Toggle a plugin with the switch or by tapping the Enabled/Disabled status. First enable (or
+   first plugin install) shows the consent sheet listing publisher, bundle SHA-256 and scopes;
+   only Hub-reviewed plugins offer "Don't show this again". Delete removes it from Installed
+   after confirmation and clears its consent/secrets. Add plugin shows the trust warning, lets
+   you pick a local `.py`/`.pyc`, then shows the unofficial-plugin consent sheet before install.
 
----
+## Security and privacy
 
-## Known limitations
-
-- **Pre-release / upstream drift:** this is a `poc` release. Instagram/Meta can change headers,
-  attestation, GraphQL doc IDs, or risk rules at any time. Login and Notes flows are not
-  guaranteed to work on future app versions or accounts.
-- **Platform enforcement:** native requests may be rate-limited, challenged, or rejected
-  (including empty-body HTTP 429 responses observed during development). There is no claim that
-  Aetherion prevents or avoids account flags, checkpoints, or enforcement; use a test account you
-  control and comply with applicable terms.
-- **Device coverage:** live verification was performed on one rooted physical Android test device. Other
-  Android versions, OEM builds, regions, network conditions, and unrooted devices are untested.
-- **2FA:** two-factor authentication challenges (SMS/TOTP) are not automated; accounts with 2FA
-  enabled cannot complete login through this PoC.
-- **Write scope:** the only exposed write actions are Notes create and delete. DMs, comments,
-  follows, feed posts, Stories, media uploads, and other automation actions are not implemented
-  in this release.
-- **Notes coverage:** core Notes variants are implemented and tested, but some captured
-  combinations remain unverified (for example certain custom emoji/theme variants and CTA
-  read-back). Close Friends membership add/remove is intentionally not exposed; only list
-  reading is available.
-- **Plugins runtime:** only the bundled `profile_viewer` and `set_note` plugins are discovered
-  from the app Python package; there is no arbitrary plugin upload, pip package installer, or
-  general Python sandbox management UI yet. The Hub tab is offline until the hub repository is
-  online. Live device verification covers profile lookup/viewer, music suggestions and search,
-  location search, GIF search, style selection, composer activity logging, and note create +
-  verified delete on a spare test account.
-- **Packaging:** the current artifact is a debug-signed, 64-bit-only APK containing debug
-  symbols/runtime. Release signing, release-build packaging, and the final ABI strategy remain
-  pending; third-party notices are included in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-- **No background automation:** warm-up runs in the app process after login/profile load; there
-  is no background daemon, push receiver, or scheduled job runner in this PoC.
-
----
-
-## Technical stack
-
-- **Platform:** Android 10+ (`minSdk 29`, `targetSdk 36`, `compileSdk 35`)
-- **Language:** Kotlin 2.0, Java 17 toolchain
-- **UI:** Jetpack Compose + Material 3
-- **DI / state:** Hilt, ViewModel, Coroutines/Flow
-- **Networking:** embedded Cronet 143.7445.0 (first-party hosts), OkHttp/Retrofit + kotlinx
-  serialization (other calls), zstd-jni
-- **Crypto:** Android Keystore, BouncyCastle 1.78.1
-- **Storage:** SharedPreferences with Android backup/data-extraction exclusions
-- **Embedded runtime:** Chaquopy 17.2.0 + Python 3.14, bundled Aetherion SDK snapshot
-
----
+- Session cookies, device keys, and plugin settings are kept in app-private storage and excluded
+  from backup/data extraction where applicable. Plugin secrets (such as Euterpe's Last.fm API
+  key) are encrypted with an Android Keystore AES-GCM key in a separate prefs file and removed
+  when the plugin is disabled or uninstalled; they are never logged.
+- Network logs redact usernames in profile lookup paths, IDs, tokens, cookies and long secrets;
+  plugin activity is sanitized. Plugin-visible field values are never written to Activity.
+- External plugin JSON requests are restricted to HTTPS hosts declared in the plugin's
+  authoritative scopes (allowlist `ws.audioscrobbler.com` in this build), with response-size
+  limits, no redirects, no credentials in URL, and no logging of URLs/query keys/bodies.
+- Plugins run in-process and are not sandboxed; review custom plugin files before importing.
 
 ## License and third-party components
 
-The project is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
-A single Aetherion-wide license choice is intended for future releases.
-
-The app bundles third-party components including Chromium Cronet, Chaquopy/Python, zstd-jni,
-BouncyCastle, AndroidX/Kotlin libraries, Hilt, Retrofit/OkHttp, and kotlinx.serialization.
-The principal third-party notices for the `v0.0.2-poc` pre-release are collected in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); include that file with redistributed binaries
-and regenerate it for any new dependency or production release.
-
----
+Aetherion-app is licensed under GPL-3.0. See [LICENSE](LICENSE) and
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party components; include the
+notices with redistributed binaries. The vendored Aetherion-SDK snapshot is pinned in
+`app/src/main/python/VENDORED_SDK.txt`.
 
 ## Disclaimer
 
-Aetherion is an independent educational/security-research project for protocol analysis and
-local-first automation. It is not affiliated with, authorized, maintained, or endorsed by Meta
-Platforms, Inc. or Instagram. Use it responsibly, on accounts and devices you are authorized to
-test, and in accordance with applicable platform policies and terms of service.
-
----
-
-## Contact
-
-Questions, corrections, and pull requests are welcome.
-
-- Email: `202616449+Animesh-Varma@users.noreply.github.com`
+This is a research/PoC tool for a device and account you own. Protocol behaviour may change and
+carries account/platform risk; use a test account and comply with applicable platform terms.
