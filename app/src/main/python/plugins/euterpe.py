@@ -336,12 +336,20 @@ def run(
             if use_gif:
                 gif = _clean_gif(options.get("idle_gif"))
                 if gif is None:
-                    raise ValueError("Pick an idle GIF or change the idle mode.")
+                    if auto_sync:
+                        # GIF picker values are intentionally ephemeral and not persisted; an
+                        # automatic run has no picked GIF, so fall back to a text idle note.
+                        gif = None
+                        if not text:
+                            text = "Not listening right now"
+                    else:
+                        raise ValueError("Pick an idle GIF or change the idle mode.")
             if not text and gif is None:
                 raise ValueError("Add idle text or pick an idle GIF.")
             color_intent = style if style is not None else ("gif" if gif is not None else "default")
 
         signature_payload = {
+            "username": username,
             "track": track,
             "text": text,
             "style_or_color": style,
