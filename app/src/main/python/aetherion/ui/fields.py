@@ -141,3 +141,20 @@ class StylePickerField(UIField):
         data = super().to_dict()
         data["styles"] = self.options
         return data
+
+
+class AppPickerField(UIField):
+    """Persistent picker for installed/observed apps (for example music apps).
+
+    The host renders a selectable list of apps (package name + label) and stores the
+    selected package names as a JSON list of strings. Defaults to no selected apps.
+    """
+
+    def __init__(self, label: str, description: str = "", persistent: bool = False):
+        super().__init__("app_picker", label, default=[], description=description,
+                         persistent=persistent)
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        data["default"] = list(self.default or [])
+        return data

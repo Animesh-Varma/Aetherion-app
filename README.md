@@ -51,6 +51,9 @@ commit keystores or passwords.
 - **Profile viewer**: open profiles your signed-in account can view, including private mutuals.
 - **Plugin manager**: the app ships no plugin `.py` files. All three v0.0.1 plugins (Profile
   Viewer, Set Note, Euterpe) are listed in the public Hub and installed on explicit request.
+  Installed Hub plugins show **Update available** when the latest Hub snapshot has a different
+  manifest version or bundle hash; updating always runs the explicit multi-page consent flow
+  (hash/scope verification). Unofficial local files are unaffected.
   - Metadata sync fetches manifests, READMEs and optional logos only (never `.py` code);
     pull-to-refresh or **Sync** updates the local cache.
   - Installing/updating uses a multi-page consent flow: plugin details and bundle SHA-256,
@@ -62,14 +65,18 @@ commit keystores or passwords.
     Unofficial after a warning and consent.
   - Declared scopes are enforced by the host (actions, exact HTTPS network hosts, storage,
     encrypted secrets, background work, `no_step`). Notes writes require per-run approval.
-  - Plugins run in-process in the embedded Python runtime and are **not sandboxed**.
+  - Plugins run in the embedded Python runtime under a **restricted in-process sandbox**
+    (AST import/builtin/attribute validation + runtime allowlist; not OS-process isolation).
 - **Plugin logs**: plugin activity is shown in the Logs tab and plugin Activity panel with
   sensitive values redacted. Host-performed native preparation steps are grouped under a
   collapsible **Aetherion warm up** section.
-- **Euterpe**: event-driven local now-playing updates from the device media session (when
-  notification access is granted), idle Note fallbacks after playback stops, optional matching
-  music, themes/colors, and an optional username-only Last.fm recent-scrobbles fallback
-  (`lfm.xiffy.nl`). Background auto-sync is experimental and requires separate explicit opt-in.
+- **Euterpe**: local now-playing is limited to user-selected **music apps** (app picker,
+  default none) and updates event-driven from selected-app media sessions without network
+  waiting; unselected local media is ignored. When no selected app is playing, the
+  **on-by-default** username-only Last.fm fallback reads `lfm.xiffy.nl` best-effort (throttled
+  >=8s): live now-playing row when present, else the latest scrobbled track. No Instagram music
+  attachment is performed. Idle Notes, themes/colors and two-minute idle grace remain.
+  Background auto-sync is experimental and requires separate explicit opt-in.
 - **Set Note**: composer with multi-line text, music/location/GIF pickers, styles, audience and
   comments.
 - **Profile Viewer**: username lookup and in-app profile viewer.
@@ -80,12 +87,15 @@ commit keystores or passwords.
   applicable. Plugin secrets use Android Keystore AES-GCM storage, are masked and are removed
   when a plugin is disabled/uninstalled. Logs redact usernames, tokens, cookies and secrets.
 - External plugin network reads are limited to exact HTTPS hosts declared in the manifest and
-  consent snapshot. Plugin code is inspected statically before import; dynamic permissions are
-  rejected. In-process plugins are not sandboxed, so only install plugins you trust.
+  consent snapshot. Plugin code is validated by the restricted sandbox at inspect, load and
+  run; dynamic permissions and disallowed imports/builtins/private attributes are rejected.
+  This is in-process Python restriction, not OS-process isolation, so only install plugins you
+  trust.
 - 2FA login is not supported. Protocol behaviour and platform terms can change.
-- Euterpe's optional fallback feed is a community service (not an official Last.fm API), reports
-  scrobbled tracks rather than live now-playing, and may change or go offline. Local detection
-  requires notification access.
+- Euterpe's fallback feed is a community service (not an official Last.fm API), reports live
+  now-playing only when the user's scrobbler sends it and otherwise the latest scrobbled track,
+  and may change or go offline. Local detection requires notification access and selected music
+  apps. Euterpe deliberately does not attach Instagram music to Notes.
 - Background auto-sync is experimental; it uses a foreground service and notification, is
   subject to Android background limits and requires explicit opt-in.
 - No cloud backend or broad device coverage. The APK embeds Chaquopy/Python and Cronet, so it

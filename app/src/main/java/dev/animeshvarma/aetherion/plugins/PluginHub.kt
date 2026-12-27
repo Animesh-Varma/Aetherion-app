@@ -74,6 +74,9 @@ interface HubPluginRegistry {
 
     /** Optional sanitized SVG snapshot for the matching Hub entry (empty = monogram fallback). */
     suspend fun resolveLogo(module: String, bundleHash: String): String = ""
+
+    /** Latest Hub entry for a module regardless of installed bundle hash (update checks). */
+    suspend fun resolveLatest(module: String): HubPluginEntry? = null
 }
 
 object HubSnapshotPolicy {
@@ -305,6 +308,15 @@ class CachedPluginHubRepository(
         val entry = matchingEntry(module, bundleHash) ?: return ""
         return HubSnapshotPolicy.sanitizeLogoSvg(entry.logo).orEmpty()
     }
+
+    override suspend fun resolveLatest(module: String): HubPluginEntry? =
+        localSnapshot().plugins.firstOrNull { entry ->
+            val manifest = entry.manifest
+            manifest.module == module &&
+                manifest.hubReviewed &&
+                manifest.source == "hub" &&
+                PluginManifestRepository.validManifest(manifest)
+        }
 
     private fun matchingEntry(module: String, bundleHash: String): HubPluginEntry? =
         localSnapshot().plugins.firstOrNull { entry ->

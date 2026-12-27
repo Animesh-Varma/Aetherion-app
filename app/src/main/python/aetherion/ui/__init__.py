@@ -10,6 +10,7 @@ from .fields import (
     LocationPickerField,
     GifPickerField,
     StylePickerField,
+    AppPickerField,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "LocationPickerField",
     "GifPickerField",
     "StylePickerField",
+    "AppPickerField",
 ]

@@ -28,6 +28,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import sandbox
+
 METADATA_FIELDS = (
     "PLUGIN_ID",
     "PLUGIN_TITLE",
@@ -45,22 +47,22 @@ PERMISSION_KEYS = ("actions", "network_domains", "storage", "secrets", "backgrou
 
 
 def load_plugin_file(path: Path):
-    """Load a plugin file by path without requiring it to be on sys.path."""
-    spec = importlib.util.spec_from_file_location("aetherion_plugin_" + path.stem, str(path))
-    if spec is None or spec.loader is None:
-        raise ValueError(f"Cannot load plugin: {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """Validate and load a plugin file in the restricted sandbox runtime."""
+    try:
+        return sandbox.load_plugin_module("aetherion_plugin_" + path.stem, str(path))
+    except sandbox.SandboxViolation:
+        raise
+    except Exception as exc:
+        raise ValueError(f"Cannot load plugin {path.name}: {exc}") from exc
 
 
 def literal_permissions_from_source(path: Path) -> Dict[str, Any]:
     """Read the top-level literal ``PLUGIN_PERMISSIONS`` from source without importing it."""
     source = Path(path).read_text(encoding="utf-8")
     try:
-        tree = ast.parse(source, filename=str(path))
-    except SyntaxError as exc:
-        raise ValueError(f"Plugin {path.name} has a syntax error: {exc}") from exc
+        tree = sandbox.validate_source(source, filename=str(path))
+    except sandbox.SandboxViolation as exc:
+        raise ValueError(f"Plugin {path.name} failed sandbox validation: {exc}") from exc
     for node in tree.body:
         value_node = None
         names = []
@@ -150,7 +152,8 @@ def build_ui_schema(module: Any, plugin_name: str = "") -> Dict[str, Any]:
 
 
 def check_plugin_file(path: Path) -> Dict[str, Any]:
-    """Load and validate one plugin without running ``run()``."""
+    """Validate sandbox safety, load and validate one plugin without running ``run()``."""
+    sandbox.validate_file(str(path))
     literal_permissions = literal_permissions_from_source(path)
     module = load_plugin_file(path)
     info = metadata_from_module(module, path.stem)
@@ -231,6 +234,7 @@ def compile_plugins(src_dir: Path, out_dir: Path) -> Dict[str, Any]:
     for path in sorted(src.glob("*.py")):
         if path.name.startswith("_"):
             continue
+        sandbox.validate_file(str(path))
         module = load_plugin_file(path)
         info = metadata_from_module(module, path.stem)
         plugin_id = info["id"]

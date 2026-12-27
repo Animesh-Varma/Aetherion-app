@@ -8,6 +8,7 @@ import java.io.File
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -16,6 +17,11 @@ import kotlinx.serialization.json.jsonObject
  * All methods call into Python synchronously; callers must run them on a
  * background dispatcher/executor, never the main thread.
  */
+data class PluginInspectionOutcome(
+    val permissions: PluginPermissions? = null,
+    val error: String? = null
+)
+
 object PluginRuntime {
     const val HOST_MODULE = "aetherion_host"
 
@@ -38,6 +44,15 @@ object PluginRuntime {
         }
     }
 
+    fun forgetPlugin(context: Context, moduleName: String) {
+        runCatching {
+            ensureStarted(context)
+            Python.getInstance()
+                .getModule(HOST_MODULE)
+                .callAttr("forget_plugin", moduleName)
+        }
+    }
+
     fun listPlugins(context: Context): List<DiscoveredPlugin> {
         ensureStarted(context)
         val raw = Python.getInstance()
@@ -47,22 +62,35 @@ object PluginRuntime {
         return PluginJson.parseDiscoveredPlugins(raw)
     }
 
-    fun inspectPluginFile(context: Context, path: String): PluginPermissions? {
+    fun inspectPluginFile(context: Context, path: String): PluginInspectionOutcome {
         ensureStarted(context)
         val raw = runCatching {
             Python.getInstance()
                 .getModule(HOST_MODULE)
                 .callAttr("inspect_plugin_file", path)
                 .toString()
-        }.getOrNull() ?: return null
+        }.getOrElse { error ->
+            return PluginInspectionOutcome(
+                error = "Could not inspect plugin: ${error.message ?: "sandbox error"}"
+            )
+        }
         return runCatching {
             val root = PluginJson.json.parseToJsonElement(raw).jsonObject
             val ok = (root["ok"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            if (ok != "true") return null
+            if (ok != "true") {
+                val message = (root["error"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Plugin failed sandbox validation."
+                return PluginInspectionOutcome(error = message)
+            }
             val perms = root["declared_permissions"] as? kotlinx.serialization.json.JsonObject
-                ?: return PluginPermissions()
-            PluginJson.json.decodeFromJsonElement(PluginPermissions.serializer(), perms)
-        }.getOrNull()
+                ?: return PluginInspectionOutcome(permissions = PluginPermissions())
+            val decoded = PluginJson.json.decodeFromJsonElement(PluginPermissions.serializer(), perms)
+            PluginInspectionOutcome(permissions = decoded)
+        }.getOrElse {
+            PluginInspectionOutcome(error = "Plugin inspection returned an unreadable result.")
+        }
     }
 
     fun loadUi(context: Context, moduleName: String): PluginUiSchema {

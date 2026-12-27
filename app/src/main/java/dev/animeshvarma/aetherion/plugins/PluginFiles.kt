@@ -158,6 +158,17 @@ class PluginFiles(private val context: Context) {
         return a || b
     }
 
+    /** Existing local custom .py module names (for legacy Hub-install update discovery). */
+    fun listCustomSourceModules(): List<String> {
+        val dir = customDir
+        if (!dir.isDirectory) return emptyList()
+        return dir.listFiles().orEmpty()
+            .filter { it.isFile && it.extension.equals("py", ignoreCase = true) &&
+                MODULE_NAME_PATTERN.matches(it.nameWithoutExtension) }
+            .map { CUSTOM_PREFIX + it.nameWithoutExtension }
+            .sorted()
+    }
+
     fun customFilePath(moduleName: String): File? {
         if (!moduleName.startsWith(CUSTOM_PREFIX)) return null
         val stem = moduleName.removePrefix(CUSTOM_PREFIX)

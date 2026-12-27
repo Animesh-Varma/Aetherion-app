@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dev.animeshvarma.aetherion.AppForegroundState
+import dev.animeshvarma.aetherion.media.MusicAppCatalog
+import dev.animeshvarma.aetherion.media.MusicAppOption
+import dev.animeshvarma.aetherion.media.NowPlayingState
 import dev.animeshvarma.aetherion.network.SessionWarmUp
 import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
@@ -110,7 +113,8 @@ data class PluginsUiState(
     val hubActionMessage: String? = null,
     val hubActionError: String? = null,
     val hiddenBuiltInCount: Int = 0,
-    val pendingConsent: PendingPluginConsent? = null
+    val pendingConsent: PendingPluginConsent? = null,
+    val musicApps: List<MusicAppOption> = emptyList()
 )
 
 @HiltViewModel
@@ -126,7 +130,9 @@ class PluginsViewModel @Inject constructor(
     private val pluginFiles: PluginFiles,
     private val appForegroundState: AppForegroundState,
     private val logCenter: PluginLogCenter,
-    private val pluginSyncController: PluginSyncController
+    private val pluginSyncController: PluginSyncController,
+    private val musicAppCatalog: MusicAppCatalog,
+    private val nowPlayingState: NowPlayingState
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PluginsUiState())
@@ -140,6 +146,22 @@ class PluginsViewModel @Inject constructor(
     init {
         loadPlugins()
         refreshHub()
+        viewModelScope.launch {
+            nowPlayingState.observedPackages.collect {
+                refreshMusicApps()
+            }
+        }
+    }
+
+    private fun refreshMusicApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                musicAppCatalog.availableApps(nowPlayingState.observedPackages.value)
+            }
+            synchronized(lock) {
+                _state.value = _state.value.copy(musicApps = apps)
+            }
+        }
     }
 
     fun loadPlugins() {
@@ -172,6 +194,9 @@ class PluginsViewModel @Inject constructor(
                     )
                 }
             }
+            val availableMusicApps = withContext(Dispatchers.IO) {
+                musicAppCatalog.availableApps(nowPlayingState.observedPackages.value)
+            }
             result.onSuccess { (plugins, enabledAndAuto, hiddenBuiltIns) ->
                 val (enabled, auto) = enabledAndAuto
                 synchronized(lock) {
@@ -187,7 +212,8 @@ class PluginsViewModel @Inject constructor(
                         backgroundAutoPluginIds = auto,
                         hiddenBuiltInCount = hiddenBuiltIns,
                         selectedPluginId = selected,
-                        selectedHubPluginId = selectedHub
+                        selectedHubPluginId = selectedHub,
+                        musicApps = availableMusicApps
                     )
                 }
                 pluginSyncController.refresh()
@@ -403,7 +429,7 @@ class PluginsViewModel @Inject constructor(
     private fun verifyUnofficialConsentOnDisk(descriptor: PluginDescriptor): Boolean {
         val currentHash = pluginFiles.customFileHash(descriptor.module) ?: return false
         val path = pluginFiles.customFilePath(descriptor.module)?.absolutePath ?: return false
-        val currentPermissions = PluginRuntime.inspectPluginFile(context, path) ?: return false
+        val currentPermissions = PluginRuntime.inspectPluginFile(context, path).permissions ?: return false
         val grant = synchronized(lock) { unofficialSessionConsent[descriptor.module] } ?: return false
         return grant.hash == currentHash &&
             grant.permissions.signature() == currentPermissions.signature() &&
@@ -412,6 +438,7 @@ class PluginsViewModel @Inject constructor(
     }
 
     private fun openPluginInternal(descriptor: PluginDescriptor) {
+        refreshMusicApps()
         val current = _state.value
         if (descriptor.id !in current.enabledPluginIds || consentRequired(descriptor)) return
         if (current.loadedPluginId == descriptor.id && current.schema != null) {
@@ -564,6 +591,9 @@ class PluginsViewModel @Inject constructor(
     }
 
     private fun disablePlugin(descriptor: PluginDescriptor) {
+        viewModelScope.launch(Dispatchers.IO) {
+            PluginRuntime.forgetPlugin(context, descriptor.module)
+        }
         store.setEnabled(descriptor.id, false)
         store.clearConsent(descriptor.id)
         secretStore.removeAll(descriptor.id)
@@ -698,7 +728,7 @@ class PluginsViewModel @Inject constructor(
         }
     }
 
-    fun requestHubInstall(pluginId: String) {
+    fun requestHubInstall(pluginId: String, forceConsent: Boolean = false) {
         if (_state.value.hubInstalling) return
         val entry = _state.value.hubPlugins.firstOrNull { it.id == pluginId } ?: return
         val manifest = entry.manifest
@@ -741,9 +771,9 @@ class PluginsViewModel @Inject constructor(
             return
         }
         val descriptor = manifestRepository.hubDescriptor(manifest, entry.logo)
-        // Brand-new installs always require the countdown warning/consent, even if stale consent
-        // data exists from an earlier build; only already-installed Hub updates may use opt-out.
-        if (installed == null || consentRequired(descriptor)) {
+        // Brand-new installs and explicit Update actions always show the countdown/consent flow;
+        // the per-plugin opt-out only applies to background/ordinary Hub update checks.
+        if (installed == null || forceConsent || consentRequired(descriptor)) {
             synchronized(lock) {
                 _state.value = _state.value.copy(
                     hubActionMessage = null,
@@ -799,13 +829,20 @@ class PluginsViewModel @Inject constructor(
                         return@withContext Result.failure(IllegalStateException(prep.message))
                     }
                 }
-                val stagedPermissions = PluginRuntime.inspectPluginFile(
+                val inspected = PluginRuntime.inspectPluginFile(
                     context,
                     staged.tempFile.absolutePath
                 )
-                if (stagedPermissions == null ||
-                    stagedPermissions.signature() != manifest.permissions.signature()
-                ) {
+                val stagedPermissions = inspected.permissions
+                if (stagedPermissions == null) {
+                    pluginFiles.cancelStaged(staged)
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            inspected.error ?: "Plugin failed sandbox validation."
+                        )
+                    )
+                }
+                if (stagedPermissions.signature() != manifest.permissions.signature()) {
                     pluginFiles.cancelStaged(staged)
                     return@withContext Result.failure(
                         IllegalStateException("Plugin permissions did not match its Hub manifest.")
@@ -832,6 +869,7 @@ class PluginsViewModel @Inject constructor(
             }
             prepared.onSuccess {
                 store.setDeleted(manifest.id, false)
+                store.saveHubInstalled(manifest.id, manifest.version, manifest.hash)
                 recordConsent(descriptor, dontShowAgainForHub, allowBackgroundAuto)
                 synchronized(lock) {
                     _state.value = _state.value.copy(
@@ -925,14 +963,18 @@ class PluginsViewModel @Inject constructor(
                 }
                 is PluginPrepareResult.Staged -> {
                     val staged = prepared.staged
-                    val declared = withContext(Dispatchers.IO) {
+                    val inspected = withContext(Dispatchers.IO) {
                         PluginRuntime.inspectPluginFile(context, staged.tempFile.absolutePath)
                     }
+                    val declared = inspected.permissions
                     if (declared == null) {
                         withContext(Dispatchers.IO) { pluginFiles.cancelStaged(staged) }
                         synchronized(lock) {
                             _state.value = _state.value.copy(
-                                pluginMessage = "Could not load plugin. Check its code and build_ui()/run() functions.",
+                                pluginMessage = PluginLogSanitizer.sanitize(
+                                    inspected.error
+                                        ?: "Could not load plugin. Check its code and build_ui()/run() functions."
+                                ),
                                 pluginMessageIsError = true
                             )
                         }
@@ -969,7 +1011,7 @@ class PluginsViewModel @Inject constructor(
                             val actualHash = pluginFiles.customFileHash(result.moduleName)
                             val actualPath = pluginFiles.customFilePath(result.moduleName)?.absolutePath
                             val actualPermissions = if (actualPath != null) {
-                                PluginRuntime.inspectPluginFile(context, actualPath)
+                                PluginRuntime.inspectPluginFile(context, actualPath).permissions
                             } else {
                                 null
                             }
@@ -1014,6 +1056,7 @@ class PluginsViewModel @Inject constructor(
             val error = withContext(Dispatchers.IO) {
                 runCatching {
                     if (descriptor.isCustom) {
+                        PluginRuntime.forgetPlugin(context, descriptor.module)
                         pluginFiles.deleteCustomPlugin(descriptor.module)
                     }
                     secretStore.removeAll(descriptor.id)

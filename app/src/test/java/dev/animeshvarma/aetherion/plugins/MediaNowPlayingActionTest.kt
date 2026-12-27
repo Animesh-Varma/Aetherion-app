@@ -50,7 +50,15 @@ class MediaNowPlayingActionTest {
     @Test
     fun returnsCurrentTrackOnlyWithMediaReadScope() = runBlocking {
         val state = NowPlayingState()
-        state.update(NowPlayingTrack("Synthetic Song", "Synthetic Artist", "Synthetic Album"))
+        state.update(
+            NowPlayingTrack(
+                "Synthetic Song",
+                "Synthetic Artist",
+                "Synthetic Album",
+                packageName = "com.example.music",
+                appLabel = "Example Music"
+            )
+        )
         val allowed = dispatcher(state).handle(
             request,
             permissions = PluginPermissions(actions = listOf("media.read"))
@@ -62,6 +70,10 @@ class MediaNowPlayingActionTest {
         assertEquals("Synthetic Song", track.getValue("title").jsonPrimitive.content)
         assertEquals("Synthetic Artist", track.getValue("artist").jsonPrimitive.content)
         assertEquals("device", track.getValue("source").jsonPrimitive.content)
+        assertEquals("com.example.music", track.getValue("package_name").jsonPrimitive.content)
+        assertEquals("Example Music", track.getValue("app_label").jsonPrimitive.content)
+        assertEquals("com.example.music", data.getValue("package_name").jsonPrimitive.content)
+        assertEquals("Example Music", data.getValue("app_label").jsonPrimitive.content)
 
         val denied = dispatcher(state).handle(
             request,

@@ -21,13 +21,14 @@ import pkgutil
 import re
 from typing import Any, Dict, List, Optional
 
-from aetherion import AetherionSDK
+from aetherion import AetherionSDK, sandbox
 from aetherion.core.transport import BaseTransport
 
 PLUGIN_PACKAGE = "plugins"
 CUSTOM_PREFIX = "custom."
 _MODULE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _CUSTOM_DIR: Optional[str] = None
+_LOADED_MODULES: Dict[tuple, Any] = {}
 
 
 def configure(custom_dir: str) -> None:
@@ -163,16 +164,24 @@ def _custom_plugin_path(module_name: str) -> Optional[str]:
 
 
 def _load_module(module_name: str) -> Any:
-    """Import a plugin module for build_ui()/run() only.
+    """Load a plugin module in the restricted sandbox for build_ui()/run() only.
 
     Callers must only invoke this after consent and while the plugin is enabled. Discovery and
-    inspection never call this.
+    inspection never call this; compiled .pyc modules are rejected because they cannot be
+    statically sandbox-validated.
     """
     if module_name.startswith(PLUGIN_PACKAGE + "."):
         short = module_name.split(".", 1)[1]
         if not _MODULE_NAME.match(short):
             raise ValueError("invalid plugin module name")
-        return importlib.import_module(module_name)
+        try:
+            spec = importlib.util.find_spec(module_name)
+        except Exception:
+            spec = None
+        origin = getattr(spec, "origin", None) if spec is not None else None
+        if not isinstance(origin, str) or not origin.endswith(".py"):
+            raise ValueError("bundled plugin must be a sandboxable .py module")
+        return _load_cached_module(module_name, origin)
     if module_name.startswith(CUSTOM_PREFIX):
         if not _CUSTOM_DIR:
             raise ValueError("custom plugin directory is not configured")
@@ -182,13 +191,33 @@ def _load_module(module_name: str) -> Any:
         path = _custom_plugin_path(module_name)
         if not path:
             raise ValueError("custom plugin not found")
-        spec = importlib.util.spec_from_file_location(module_name, path)
-        if spec is None or spec.loader is None:
-            raise ValueError("cannot load custom plugin")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        if not path.endswith(".py"):
+            raise ValueError("compiled plugin bundles cannot be loaded by the sandbox; use a .py file")
+        return _load_cached_module(module_name, path)
     raise ValueError("invalid plugin module name")
+
+
+def _load_cached_module(module_name: str, path: str) -> Any:
+    """Keep plugin module globals across build_ui/run calls, invalidating on file changes."""
+    stat = os.stat(path)
+    key = (module_name, os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+    cached = _LOADED_MODULES.get(key)
+    if cached is not None:
+        return cached
+    for old_key in [k for k in _LOADED_MODULES if k[0] == module_name]:
+        _LOADED_MODULES.pop(old_key, None)
+    module = sandbox.load_plugin_module(module_name, path)
+    _LOADED_MODULES[key] = module
+    return module
+
+
+def forget_plugin(module_name: Optional[str] = None) -> None:
+    """Drop cached module state for one plugin (disable/delete/update) or all plugins."""
+    if module_name is None:
+        _LOADED_MODULES.clear()
+        return
+    for key in [k for k in _LOADED_MODULES if k[0] == module_name]:
+        _LOADED_MODULES.pop(key, None)
 
 
 def _parse_plugin_source(path: str) -> ast.Module:
@@ -199,12 +228,13 @@ def _parse_plugin_source(path: str) -> ast.Module:
     except Exception:
         raise ValueError("cannot read plugin source")
     try:
-        return ast.parse(source, filename=path)
+        return ast.parse(source, filename=os.path.basename(path))
     except Exception:
         raise ValueError("plugin source could not be parsed")
 
 
-def _validate_plugin_ast(tree: ast.Module) -> None:
+def _validate_plugin_ast(tree: ast.Module, filename: str = "<plugin>") -> None:
+    sandbox.validate_ast(tree, filename)
     functions = {
         node.name
         for node in tree.body
@@ -243,7 +273,7 @@ def _static_permissions(tree: ast.Module) -> Dict[str, Any]:
 
 def _inspect_python_file(path: str) -> Dict[str, Any]:
     tree = _parse_plugin_source(path)
-    _validate_plugin_ast(tree)
+    _validate_plugin_ast(tree, path)
     return _static_permissions(tree)
 
 
@@ -321,8 +351,16 @@ def inspect_plugin_file(path: str) -> str:
     """Validate a staged .py plugin statically and return only declared permissions.
 
     Never imports or executes the plugin file; Python metadata constants are not read/trusted.
+    Returns ``{"ok": False, "error": "..."}`` for unsafe/invalid files so the app can show a
+    clear user-facing rejection message.
     """
-    if not path or not os.path.isfile(path):
-        raise ValueError("plugin file not found")
-    permissions = _inspect_python_file(path)
-    return json.dumps({"ok": True, "declared_permissions": permissions})
+    try:
+        if not path or not os.path.isfile(path):
+            raise ValueError("plugin file not found")
+        if not str(path).endswith(".py"):
+            raise ValueError("custom plugin inspection requires a .py source file")
+        permissions = _inspect_python_file(path)
+        return json.dumps({"ok": True, "declared_permissions": permissions})
+    except Exception as exc:
+        message = str(exc).strip() or "plugin failed sandbox validation"
+        return json.dumps({"ok": False, "error": message})

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -62,6 +63,8 @@ object PluginPersistenceCodec {
 
     fun grantedSyncSecondsKey(pluginId: String): String = "plugins.$pluginId.granted_sync_seconds"
 
+    fun hubInstalledKey(pluginId: String): String = "plugins.$pluginId.hub_installed"
+
     fun hubUpdateOptOutKey(pluginId: String): String = "plugins.$pluginId.hub_update_opt_out"
 
     fun backgroundAutoKey(pluginId: String): String = "plugins.$pluginId.background_auto"
@@ -90,6 +93,9 @@ object PluginPersistenceCodec {
         return SENSITIVE_KEY_PARTS.any { normalized.contains(it) }
     }
 
+    const val MAX_APP_PICKER_ITEMS = 64
+    private val APP_PACKAGE_PATTERN = Regex("^[A-Za-z0-9_.]{1,200}$")
+
     private val SENSITIVE_KEY_PARTS = listOf(
         "apikey",
         "accesskey",
@@ -101,6 +107,16 @@ object PluginPersistenceCodec {
     )
 
     fun isValidValue(field: PluginUiField, value: JsonElement): Boolean {
+        if (field.type.equals("app_picker", ignoreCase = true)) {
+            val array = value as? JsonArray ?: return false
+            if (array.size > MAX_APP_PICKER_ITEMS) return false
+            return array.all { item ->
+                val primitive = item as? JsonPrimitive ?: return@all false
+                primitive.isString && primitive.contentOrNull?.trim()?.let {
+                    APP_PACKAGE_PATTERN.matches(it)
+                } == true
+            }
+        }
         if (PluginJson.isEphemeralType(field.type)) {
             return value is JsonObject || value is JsonNull
         }
@@ -134,6 +150,18 @@ object PluginPersistenceCodec {
      * just `gif_media_id` + optional `is_sticker` (no display title/preview URL).
      */
     fun sanitizePersistedValue(field: PluginUiField, value: JsonElement): JsonElement? {
+        if (field.type.equals("app_picker", ignoreCase = true)) {
+            val array = value as? JsonArray ?: return null
+            val packages = LinkedHashSet<String>()
+            for (item in array) {
+                val primitive = item as? JsonPrimitive ?: continue
+                if (!primitive.isString) continue
+                val packageName = primitive.contentOrNull?.trim().orEmpty()
+                if (APP_PACKAGE_PATTERN.matches(packageName)) packages += packageName
+                if (packages.size >= MAX_APP_PICKER_ITEMS) break
+            }
+            return JsonArray(packages.map { JsonPrimitive(it) })
+        }
         if (field.type.equals("gif_picker", ignoreCase = true)) {
             val obj = value as? JsonObject ?: return null
             val id = obj["gif_media_id"] as? JsonPrimitive
@@ -230,6 +258,35 @@ class PluginPersistenceStore(
         clearConsent(pluginId)
         store.remove(PluginPersistenceCodec.hubUpdateOptOutKey(pluginId))
         store.remove(PluginPersistenceCodec.memoryKey(pluginId))
+        store.remove(PluginPersistenceCodec.hubInstalledKey(pluginId))
+    }
+
+    /** Remember the last Hub-installed bundle identity so outdated installs can be offered updates. */
+    fun saveHubInstalled(pluginId: String, version: String, hash: String) {
+        if (pluginId.isBlank() || version.isBlank() || hash.isBlank()) return
+        store.putString(
+            PluginPersistenceCodec.hubInstalledKey(pluginId),
+            version + "|" + hash
+        )
+    }
+
+    fun hubInstalledVersionHash(pluginId: String): Pair<String, String>? {
+        val raw = store.getString(PluginPersistenceCodec.hubInstalledKey(pluginId)) ?: return null
+        val parts = raw.split("|", limit = 2)
+        if (parts.size != 2 || parts[0].isBlank() || parts[1].isBlank()) return null
+        return parts[0] to parts[1]
+    }
+
+    /** Legacy/migration fallback: parse version|hash from the persisted consent signature. */
+    fun consentedVersionHash(pluginId: String): Pair<String, String>? {
+        val raw = store.getString(PluginPersistenceCodec.consentKey(pluginId)) ?: return null
+        val parts = raw.split("|")
+        if (parts.size < 2 || parts[0].isBlank() || parts[1].isBlank()) return null
+        return parts[0] to parts[1]
+    }
+
+    fun clearHubInstalled(pluginId: String) {
+        store.remove(PluginPersistenceCodec.hubInstalledKey(pluginId))
     }
 
     /**

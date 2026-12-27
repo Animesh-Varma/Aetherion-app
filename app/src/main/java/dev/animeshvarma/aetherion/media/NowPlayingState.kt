@@ -11,7 +11,9 @@ data class NowPlayingTrack(
     val artist: String,
     val album: String = "",
     val playing: Boolean = true,
-    val source: String = "device"
+    val source: String = "device",
+    val packageName: String = "",
+    val appLabel: String = ""
 )
 
 /** Latest currently-playing media metadata captured by the notification listener (event-driven). */
@@ -19,6 +21,10 @@ data class NowPlayingTrack(
 class NowPlayingState @Inject constructor() {
     private val _track = MutableStateFlow<NowPlayingTrack?>(null)
     val track: StateFlow<NowPlayingTrack?> = _track.asStateFlow()
+
+    private val _observedPackages = MutableStateFlow<Set<String>>(emptySet())
+    /** Packages observed providing media sessions in this process (for the music app picker). */
+    val observedPackages: StateFlow<Set<String>> = _observedPackages.asStateFlow()
 
     /** Epoch millis when local playback last transitioned from playing to stopped, if known. */
     @Volatile
@@ -29,6 +35,12 @@ class NowPlayingState @Inject constructor() {
         val previous = _track.value
         if (previous?.playing == true && value?.playing != true) {
             lastPlayedAtMs = nowMs
+        }
+        if (value != null && value.playing && value.packageName.isNotBlank()) {
+            val current = _observedPackages.value
+            if (value.packageName !in current) {
+                _observedPackages.value = (current + value.packageName).toList().takeLast(32).toSet()
+            }
         }
         if (previous != value) {
             _track.value = value

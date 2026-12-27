@@ -257,6 +257,8 @@ class PluginActionDispatcher(
                     nowPlayingState?.lastPlayedAtMs?.let { JsonPrimitive(it) } ?: JsonNull
                 )
                 if (playing && track != null) {
+                    put("package_name", JsonPrimitive(track.packageName))
+                    put("app_label", JsonPrimitive(track.appLabel))
                     put(
                         "track",
                         buildJsonObject {
@@ -264,6 +266,8 @@ class PluginActionDispatcher(
                             put("artist", JsonPrimitive(track.artist))
                             put("album", JsonPrimitive(track.album))
                             put("source", JsonPrimitive(track.source))
+                            put("package_name", JsonPrimitive(track.packageName))
+                            put("app_label", JsonPrimitive(track.appLabel))
                         }
                     )
                 } else {

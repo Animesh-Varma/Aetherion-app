@@ -65,4 +65,23 @@ class NowPlayingStateTest {
         state.update(null, nowMs = 8_000L)
         assertEquals(8_000L, state.lastPlayedAtMs)
     }
+
+    @Test
+    fun packageAndAppLabelAreTrackedAndObservedPackagesRecorded() {
+        val state = NowPlayingState()
+        val first = NowPlayingTrack(
+            "Synthetic Song",
+            "Synthetic Artist",
+            packageName = "com.example.music",
+            appLabel = "Example Music"
+        )
+        state.update(first)
+        assertEquals("com.example.music", state.track.value?.packageName)
+        assertEquals("Example Music", state.track.value?.appLabel)
+        assertEquals(setOf("com.example.music"), state.observedPackages.value)
+
+        state.update(first.copy(packageName = "com.other.player", appLabel = "Other Player"))
+        assertEquals("com.other.player", state.track.value?.packageName)
+        assertEquals(setOf("com.example.music", "com.other.player"), state.observedPackages.value)
+    }
 }

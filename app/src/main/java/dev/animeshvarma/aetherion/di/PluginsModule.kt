@@ -90,8 +90,14 @@ object PluginsModule {
     fun providePluginManifestRepository(
         @ApplicationContext context: Context,
         pluginFiles: PluginFiles,
-        hubRegistry: HubPluginRegistry
-    ): PluginManifestRepository = PluginManifestRepository(context, pluginFiles, hubRegistry)
+        hubRegistry: HubPluginRegistry,
+        persistenceStore: PluginPersistenceStore
+    ): PluginManifestRepository = PluginManifestRepository(
+        context,
+        pluginFiles,
+        hubRegistry,
+        persistenceStore
+    )
 
     @Provides
     @Singleton

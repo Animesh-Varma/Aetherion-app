@@ -2,6 +2,7 @@ package dev.animeshvarma.aetherion.media
 
 import android.app.Notification
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -17,9 +18,11 @@ import javax.inject.Inject
 /**
  * Event-driven now-playing reader using notification-listener granted MediaSession access.
  *
- * Refreshes on notification changes AND on MediaController callbacks (metadata, playback state,
- * active-session changes, session destroyed), so automatic song changes and pause/stop/resume
- * transitions are captured even when a player does not repost its notification. No polling.
+ * Refreshes on notification changes, active-session changes and MediaController callbacks
+ * (metadata, playback state, session destroyed) so automatic song changes and pause/stop/resume
+ * transitions are captured even when a player does not repost its notification. Callback refreshes
+ * read the already-known controllers first so a transient active-session query failure cannot
+ * drop now-playing state. No polling.
  */
 @AndroidEntryPoint
 class AetherionMediaListenerService : NotificationListenerService() {
@@ -29,7 +32,7 @@ class AetherionMediaListenerService : NotificationListenerService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val activeSessionsListener =
-        MediaSessionManager.OnActiveSessionsChangedListener { _ -> refresh() }
+        MediaSessionManager.OnActiveSessionsChangedListener { _ -> refreshActiveSessions() }
     private val controllerLock = Any()
     @Volatile
     private var activeSessionsRegistered = false
@@ -39,7 +42,7 @@ class AetherionMediaListenerService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         registerActiveSessionsListener()
-        refresh()
+        refreshActiveSessions()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -73,11 +76,36 @@ class AetherionMediaListenerService : NotificationListenerService() {
             extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
     }
 
+    private fun currentControllers(): List<MediaController> = synchronized(controllerLock) {
+        controllerCallbacks.values.map { it.first }
+    }
+
+    /**
+     * Notification fallback and callback refresh: read known controllers first; if none are
+     * playing, publish the stop (idle timer) immediately, then opportunistically prune ended
+     * sessions. Only when no controllers are known do we query active sessions.
+     */
     private fun refresh() {
-        val controllers = runCatching { activeSessions() }.getOrNull().orEmpty()
-        syncControllerCallbacks(controllers)
-        val track = runCatching { readActivePlaying(controllers) }.getOrNull()
+        val known = currentControllers()
+        if (known.isEmpty()) {
+            refreshActiveSessions()
+            return
+        }
+        val track = runCatching { readActivePlaying(known) }.getOrNull()
         nowPlayingState.update(track)
+        if (track == null) {
+            val fresh = runCatching { activeSessions() }.getOrNull()
+            if (fresh != null) {
+                syncControllerCallbacks(fresh)
+                nowPlayingState.update(runCatching { readActivePlaying(fresh) }.getOrNull())
+            }
+        }
+    }
+
+    private fun refreshActiveSessions() {
+        val controllers = runCatching { activeSessions() }.getOrNull() ?: return
+        syncControllerCallbacks(controllers)
+        nowPlayingState.update(runCatching { readActivePlaying(controllers) }.getOrNull())
     }
 
     private fun activeSessions(): List<MediaController> {
@@ -88,27 +116,31 @@ class AetherionMediaListenerService : NotificationListenerService() {
 
     private fun syncControllerCallbacks(controllers: List<MediaController>) {
         val activeTokens = controllers.map { it.sessionToken }.toSet()
-        val removed = mutableListOf<MediaController.Callback>()
         synchronized(controllerLock) {
             val iterator = controllerCallbacks.entries.iterator()
             while (iterator.hasNext()) {
                 val entry = iterator.next()
                 if (entry.key !in activeTokens) {
-                    removed += entry.value.second
                     runCatching { entry.value.first.unregisterCallback(entry.value.second) }
                     iterator.remove()
                 }
             }
         }
-        removed.clear()
         for (controller in controllers) {
             val token = controller.sessionToken
             val alreadyRegistered = synchronized(controllerLock) { token in controllerCallbacks }
             if (alreadyRegistered) continue
             val callback = object : MediaController.Callback() {
-                override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
-                override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
-                override fun onSessionDestroyed() = refresh()
+                override fun onMetadataChanged(metadata: MediaMetadata?) = handleControllerCallback()
+                override fun onPlaybackStateChanged(state: PlaybackState?) = handleControllerCallback()
+                override fun onSessionDestroyed() {
+                    synchronized(controllerLock) {
+                        controllerCallbacks.remove(token)?.let { (ctrl, cb) ->
+                            runCatching { ctrl.unregisterCallback(cb) }
+                        }
+                    }
+                    refreshActiveSessions()
+                }
             }
             runCatching { controller.registerCallback(callback, mainHandler) }
                 .onSuccess {
@@ -117,6 +149,16 @@ class AetherionMediaListenerService : NotificationListenerService() {
                     }
                 }
         }
+    }
+
+    private fun handleControllerCallback() {
+        val controllers = currentControllers()
+        if (controllers.isEmpty()) {
+            refreshActiveSessions()
+            return
+        }
+        val track = runCatching { readActivePlaying(controllers) }.getOrNull()
+        nowPlayingState.update(track)
     }
 
     private fun registerActiveSessionsListener() {
@@ -148,7 +190,12 @@ class AetherionMediaListenerService : NotificationListenerService() {
 
     private fun readActivePlaying(controllers: List<MediaController>): NowPlayingTrack? {
         for (controller in controllers) {
-            if (controller.playbackState?.state != PlaybackState.STATE_PLAYING) continue
+            val playbackState = controller.playbackState?.state
+            if (playbackState != PlaybackState.STATE_PLAYING &&
+                playbackState != PlaybackState.STATE_BUFFERING
+            ) {
+                continue
+            }
             val metadata = controller.metadata ?: continue
             val title = metadata.text(MediaMetadata.METADATA_KEY_TITLE)
                 ?: metadata.text(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
@@ -159,15 +206,26 @@ class AetherionMediaListenerService : NotificationListenerService() {
             val album = metadata.text(MediaMetadata.METADATA_KEY_ALBUM)
                 ?: metadata.text(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION)
                 ?: ""
+            val packageName = runCatching { controller.packageName.orEmpty() }.getOrDefault("")
             return NowPlayingTrack(
                 title = title.trim(),
                 artist = artist.trim(),
                 album = album.trim(),
                 playing = true,
-                source = "device"
+                source = "device",
+                packageName = packageName.trim(),
+                appLabel = appLabel(packageName)
             )
         }
         return null
+    }
+
+    private fun appLabel(packageName: String): String {
+        if (packageName.isBlank()) return ""
+        return runCatching {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(info).toString().trim()
+        }.getOrDefault("")
     }
 
     private fun MediaMetadata.text(key: String): String? {

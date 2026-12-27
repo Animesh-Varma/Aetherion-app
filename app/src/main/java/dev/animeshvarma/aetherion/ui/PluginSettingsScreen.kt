@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -87,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.animeshvarma.aetherion.MainViewModel
+import dev.animeshvarma.aetherion.media.MusicAppOption
 import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
@@ -101,6 +103,7 @@ import dev.animeshvarma.aetherion.plugins.PluginRunApproval
 import dev.animeshvarma.aetherion.plugins.PluginStyleOption
 import dev.animeshvarma.aetherion.plugins.PluginUiField
 import dev.animeshvarma.aetherion.plugins.PluginsUiState
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -487,6 +490,7 @@ fun PluginSettingsScreen(
                                 PluginPersistenceCodec.isSensitiveKey(entry.key),
                             enabled = fieldsEnabled,
                             mainViewModel = mainViewModel,
+                            musicApps = state.musicApps,
                             onChange = { value -> onUpdateField(entry.key, value) },
                             onClear = { onClearField(entry.key) },
                             onAddMusic = { onOpenMusicPicker(entry.key) },
@@ -640,6 +644,7 @@ private fun PluginField(
     isSecret: Boolean,
     enabled: Boolean,
     mainViewModel: MainViewModel,
+    musicApps: List<MusicAppOption> = emptyList(),
     onChange: (JsonElement) -> Unit,
     onClear: () -> Unit,
     onAddMusic: () -> Unit,
@@ -891,6 +896,84 @@ private fun PluginField(
                         )
                     }
                 }
+            }
+
+            "app_picker" -> {
+                PickerFieldLabel(field)
+                val selectedPackages = (value as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                    ?.toList()
+                    .orEmpty()
+                val displayApps = musicApps + selectedPackages
+                    .filter { pkg -> musicApps.none { it.packageName == pkg } }
+                    .map { pkg -> MusicAppOption(packageName = pkg, label = pkg) }
+                if (displayApps.isEmpty()) {
+                    Text(
+                        text = "No installed or observed music apps found yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        displayApps.forEach { app ->
+                            val checked = app.packageName in selectedPackages
+                            fun toggle() {
+                                val next = if (checked) {
+                                    selectedPackages - app.packageName
+                                } else {
+                                    selectedPackages + app.packageName
+                                }
+                                onChange(JsonArray(next.map { JsonPrimitive(it) }))
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = enabled) { toggle() }
+                                    .semantics {
+                                        contentDescription = "plugin-app:$fieldKey:${app.packageName}"
+                                    }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = null,
+                                    enabled = enabled
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (app.observed) {
+                                    Text(
+                                        text = "observed",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = if (selectedPackages.isEmpty()) {
+                        "No apps selected — Last.fm fallback is used."
+                    } else {
+                        "Local now-playing is only read from the selected app(s)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             else -> {

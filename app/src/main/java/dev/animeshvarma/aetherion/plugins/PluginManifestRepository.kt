@@ -11,7 +11,8 @@ import android.content.Context
 class PluginManifestRepository(
     private val context: Context,
     private val pluginFiles: PluginFiles,
-    private val hubRegistry: HubPluginRegistry
+    private val hubRegistry: HubPluginRegistry,
+    private val store: PluginPersistenceStore
 ) {
     private val bundled: List<PluginManifest> by lazy { loadBundledManifest() }
 
@@ -28,7 +29,9 @@ class PluginManifestRepository(
         val result = mutableListOf<PluginDescriptor>()
         val reservedIds = bundled.map { it.id }.toSet()
         val usedIds = mutableSetOf<String>()
+        val handledCustomModules = mutableSetOf<String>()
         for (item in discovered) {
+            if (item.module.startsWith("custom.")) handledCustomModules += item.module
             if (item.module.startsWith("custom.")) {
                 val hash = pluginFiles.customFileHash(item.module) ?: continue
                 val hubManifest = runCatching {
@@ -45,27 +48,51 @@ class PluginManifestRepository(
                     usedIds += hubManifest.id
                     val logo = runCatching { hubRegistry.resolveLogo(item.module, hash) }
                         .getOrDefault("")
+                    val storedIdentity = store.hubInstalledVersionHash(hubManifest.id)
+                        ?: store.consentedVersionHash(hubManifest.id)
+                    val installedVersion = storedIdentity
+                        ?.takeIf { it.second.equals(hash, ignoreCase = true) }
+                        ?.first
+                        ?: hubManifest.version
                     result += hubManifest.toDescriptor(
                         source = "hub",
                         hubReviewed = true,
                         logo = logo
-                    )
+                    ).copy(version = installedVersion)
                 } else {
-                    // Legacy/local compiled .pyc files are not rendered as unofficial: they
-                    // need an authoritative Hub manifest to declare scopes.
-                    if (!isUnofficialSourceFile(pluginFiles.customFilePath(item.module))) continue
-                    val moduleId = item.module
-                    if (!usedIds.add(moduleId)) continue
-                    result += unofficialDescriptor(
-                        staged = StagedPluginImport(
-                            moduleName = moduleId,
-                            stem = pluginFiles.customStem(moduleId),
-                            extension = "file",
-                            tempFile = java.io.File("/dev/null"),
-                            hash = hash
-                        ),
-                        permissions = item.declaredPermissions ?: PluginPermissions()
-                    )
+                    val latestEntry = runCatching { hubRegistry.resolveLatest(item.module) }.getOrNull()
+                    val latest = latestEntry?.manifest
+                    val storedProvenance = latest?.let { manifest ->
+                        store.hubInstalledVersionHash(manifest.id)
+                            ?: store.consentedVersionHash(manifest.id)
+                    }
+                    if (PluginHubInstallProvenance.matches(
+                            module = item.module,
+                            bundleHash = hash,
+                            manifest = latest,
+                            storedVersionHash = storedProvenance,
+                            reservedIds = reservedIds,
+                            usedIds = usedIds
+                        ) && latest != null && storedProvenance != null
+                    ) {
+                        result += outdatedHubDescriptor(latestEntry, latest, storedProvenance, hash)
+                    } else {
+                        // Legacy/local compiled .pyc files are not rendered as unofficial: they
+                        // need an authoritative Hub manifest to declare scopes.
+                        if (!isUnofficialSourceFile(pluginFiles.customFilePath(item.module))) continue
+                        val moduleId = item.module
+                        if (!usedIds.add(moduleId)) continue
+                        result += unofficialDescriptor(
+                            staged = StagedPluginImport(
+                                moduleName = moduleId,
+                                stem = pluginFiles.customStem(moduleId),
+                                extension = "file",
+                                tempFile = java.io.File("/dev/null"),
+                                hash = hash
+                            ),
+                            permissions = item.declaredPermissions ?: PluginPermissions()
+                        )
+                    }
                 }
             } else {
                 val manifest = bundled.firstOrNull { it.module == item.module } ?: continue
@@ -73,7 +100,52 @@ class PluginManifestRepository(
                 result += manifest.toDescriptor(source = "included", hubReviewed = false)
             }
         }
+        // Legacy/outdated Hub-installed bundles may fail the new sandbox static discovery and
+        // therefore be omitted from the Python list; still surface them for Update available
+        // when the on-disk hash matches the stored Hub install/consent provenance.
+        for (module in pluginFiles.listCustomSourceModules()) {
+            if (module in handledCustomModules) continue
+            val hash = pluginFiles.customFileHash(module) ?: continue
+            val entry = runCatching { hubRegistry.resolveLatest(module) }.getOrNull() ?: continue
+            val manifest = entry.manifest
+            val stored = store.hubInstalledVersionHash(manifest.id)
+                ?: store.consentedVersionHash(manifest.id)
+            if (!PluginHubInstallProvenance.matches(
+                    module = module,
+                    bundleHash = hash,
+                    manifest = manifest,
+                    storedVersionHash = stored,
+                    reservedIds = reservedIds,
+                    usedIds = usedIds
+                ) || stored == null
+            ) {
+                continue
+            }
+            usedIds += manifest.id
+            result += outdatedHubDescriptor(entry, manifest, stored, hash)
+        }
         return result
+    }
+
+    private fun outdatedHubDescriptor(
+        entry: HubPluginEntry,
+        manifest: PluginManifest,
+        provenance: Pair<String, String>,
+        installedHash: String
+    ): PluginDescriptor {
+        val granted = store.grantedPermissions(manifest.id) ?: manifest.permissions
+        val syncSeconds = store.grantedBackgroundSyncSeconds(manifest.id)
+            ?: manifest.backgroundSyncSeconds
+        return manifest.toDescriptor(
+            source = "hub",
+            hubReviewed = true,
+            logo = entry.logo
+        ).copy(
+            version = provenance.first,
+            hash = installedHash,
+            permissions = granted,
+            backgroundSyncSeconds = syncSeconds.coerceAtLeast(0)
+        )
     }
 
     fun bundledManifest(): List<PluginManifest> = bundled

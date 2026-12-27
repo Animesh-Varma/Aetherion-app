@@ -79,6 +79,8 @@ import dev.animeshvarma.aetherion.plugins.PluginConsentAction
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginPermissions
 import dev.animeshvarma.aetherion.plugins.PluginTagPolicy
+import dev.animeshvarma.aetherion.plugins.PluginUpdateInfo
+import dev.animeshvarma.aetherion.plugins.PluginUpdatePolicy
 import dev.animeshvarma.aetherion.plugins.PluginsUiState
 import dev.animeshvarma.aetherion.plugins.PluginsViewModel
 
@@ -129,7 +131,12 @@ fun PluginsScreen(
             entry = selectedHub,
             state = state,
             onBack = viewModel::closeHubPlugin,
-            onInstall = { viewModel.requestHubInstall(selectedHub.id) },
+            onInstall = {
+                viewModel.requestHubInstall(
+                    selectedHub.id,
+                    forceConsent = state.plugins.any { it.id == selectedHub.id }
+                )
+            },
             onRefresh = viewModel::syncHub
         )
         return
@@ -266,7 +273,8 @@ fun PluginsScreen(
                     onOpen = viewModel::requestOpenPlugin,
                     onAddPlugin = { showImportWarning = true },
                     onRestoreBuiltIns = viewModel::restoreBuiltInPlugins,
-                    onDeletePlugin = { plugin -> pendingDelete = plugin }
+                    onDeletePlugin = { plugin -> pendingDelete = plugin },
+                    onUpdateHub = { id -> viewModel.requestHubInstall(id, forceConsent = true) }
                 )
             }
         }
@@ -282,7 +290,8 @@ private fun PluginInstalledTab(
     onOpen: (String) -> Unit,
     onAddPlugin: () -> Unit,
     onRestoreBuiltIns: () -> Unit,
-    onDeletePlugin: (PluginDescriptor) -> Unit
+    onDeletePlugin: (PluginDescriptor) -> Unit,
+    onUpdateHub: (String) -> Unit
 ) {
     when {
         state.loadingPlugins && state.plugins.isEmpty() -> {
@@ -380,13 +389,20 @@ private fun PluginInstalledTab(
                     }
                 } else {
                     items(items = state.plugins, key = { it.id }) { plugin ->
+                        val updateInfo = PluginUpdatePolicy.updateInfo(
+                            installed = plugin,
+                            hubEntry = state.hubPlugins.firstOrNull { it.id == plugin.id }
+                        )
                         PluginInstalledCard(
                             plugin = plugin,
                             enabled = plugin.id in state.enabledPluginIds,
                             togglingEnabled = !state.running,
+                            updateInfo = updateInfo,
+                            updating = state.hubInstalling,
                             onToggle = { checked -> onToggle(plugin.id, checked) },
                             onOpen = { onOpen(plugin.id) },
-                            onDelete = { onDeletePlugin(plugin) }
+                            onDelete = { onDeletePlugin(plugin) },
+                            onUpdate = { onUpdateHub(plugin.id) }
                         )
                     }
                 }
@@ -409,9 +425,12 @@ private fun PluginInstalledCard(
     plugin: PluginDescriptor,
     enabled: Boolean,
     togglingEnabled: Boolean,
+    updateInfo: PluginUpdateInfo?,
+    updating: Boolean,
     onToggle: (Boolean) -> Unit,
     onOpen: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onUpdate: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -481,14 +500,6 @@ private fun PluginInstalledCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         PluginSourceBadge(plugin)
-                        if (plugin.isUnofficial) {
-                            Text(
-                                text = "SHA-256 ${plugin.hash.take(16)}…",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                     if (plugin.description.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
@@ -513,6 +524,17 @@ private fun PluginInstalledCard(
                     }
                 )
             }
+            if (plugin.isUnofficial) {
+                Text(
+                    text = "SHA-256 ${plugin.hash}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             PluginTagChips(
                 tags = PluginTagPolicy.tags(
                     permissions = plugin.permissions,
@@ -520,6 +542,40 @@ private fun PluginInstalledCard(
                 ),
                 maxTags = 5
             )
+            if (updateInfo != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "plugin-update:${plugin.id}" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = PluginUpdatePolicy.summary(updateInfo),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onUpdate,
+                            enabled = !updating,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(32.dp)
+                                .semantics {
+                                    contentDescription = "plugin-update-button:${plugin.id}"
+                                }
+                        ) {
+                            Text("Update", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -802,15 +858,15 @@ private fun PluginConsentDialog(
                             Text(
                                 text = "You opened this plugin page and chose Install. The bundle (.py) is " +
                                     "downloaded only after you confirm and is verified against the manifest " +
-                                    "SHA-256; it runs in-process on your device with app permissions and is " +
-                                    "not sandboxed.",
+                                    "SHA-256; it runs in Aetherion's restricted in-process Python sandbox " +
+                                    "(AST/runtime allowlists, not OS-process isolation).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                         Text(
-                            text = "Plugins run in-process in Aetherion's Python runtime with app permissions; " +
-                                "Python plugins are not sandboxed.",
+                            text = "Plugins run in a restricted in-process Python sandbox with app " +
+                                "permissions; this is not OS-process isolation.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         if (plugin.isUnofficial) {
@@ -1334,8 +1390,8 @@ private fun HubPluginDetailScreen(
                         )
                         Text(
                             text = "Reviewed in Hub means listed in the Aetherion Hub and reviewed by " +
-                                "Aetherion maintainers; it is not a security audit. Plugins run " +
-                                "in-process with app permissions and are not sandboxed.",
+                                "Aetherion maintainers; it is not a security audit. Plugins run in " +
+                                "a restricted in-process Python sandbox (not OS-process isolation).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1425,6 +1481,19 @@ private fun HubPluginDetailScreen(
                             )
                         }
                         else -> {
+                            if (installed != null) {
+                                val updateInfo = PluginUpdatePolicy.updateInfo(installed, entry)
+                                if (updateInfo != null) {
+                                    Text(
+                                        text = PluginUpdatePolicy.summary(updateInfo),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "hub-plugin-update:${entry.id}"
+                                        }
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = onInstall,
                                 enabled = !state.hubInstalling,
