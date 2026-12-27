@@ -70,10 +70,11 @@ authoritative list for a specific build; regenerate/verify this notice when depe
 
 ## Plugin/service dependencies (not bundled in the app)
 
-- The bundled **Euterpe** example reads the public community Last.fm RSS feed at
-  `lfm.xiffy.nl` only when the user configures a Last.fm username. Last.fm is a trademark of
-  its respective owner; this project is not affiliated with or endorsed by Last.fm or
-  `lfm.xiffy.nl`. The feed is a third-party service outside Aetherion's control.
+- The Hub-installed **Euterpe** plugin (not bundled in the app) can read the public community
+  Last.fm RSS feed at `lfm.xiffy.nl` when its fallback is used with a configured Last.fm
+  username. Last.fm is a trademark of its respective owner; this project is not affiliated with
+  or endorsed by Last.fm or `lfm.xiffy.nl`. The feed is a third-party service outside
+  Aetherion's control.
 
 ## Notes
 
