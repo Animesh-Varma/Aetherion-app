@@ -1,0 +1,127 @@
+package dev.animeshvarma.aetherion.verification
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class VerificationLiveItem(
+    val index: String,
+    val name: String
+)
+
+@Serializable
+data class VerificationItemResult(
+    val index: String,
+    val name: String,
+    val status: String,
+    val detail: String
+)
+
+@Serializable
+data class VerificationRunResult(
+    val schema: Int = 1,
+    @SerialName("checked_at") val checkedAt: String,
+    @SerialName("login_status") val loginStatus: String,
+    @SerialName("login_detail") val loginDetail: String? = null,
+    val items: List<VerificationItemResult>
+)
+
+/** Pure report/policy model shared by the instrumentation harness and JVM tests. */
+object VerificationPolicy {
+    const val LIVE_TOTAL = 6
+    const val STATUS_PASSED = "passed"
+    const val STATUS_BROKEN = "broken"
+
+    val liveItems: List<VerificationLiveItem> = listOf(
+        VerificationLiveItem("001", "Colour"),
+        VerificationLiveItem("002", "Music"),
+        VerificationLiveItem("003", "Visibility"),
+        VerificationLiveItem("004", "GIF"),
+        VerificationLiveItem("005", "Location"),
+        VerificationLiveItem("027", "Post Count")
+    )
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    fun allBroken(checkedAt: String, reason: String): VerificationRunResult {
+        val detail = sanitizeReason(reason).ifBlank { "verification did not run" }
+        return VerificationRunResult(
+            checkedAt = checkedAt,
+            loginStatus = "failed",
+            loginDetail = detail,
+            items = liveItems.map {
+                VerificationItemResult(it.index, it.name, STATUS_BROKEN, detail)
+            }
+        )
+    }
+
+    fun passed(checkedAt: String, items: List<VerificationItemResult>): VerificationRunResult =
+        VerificationRunResult(
+            checkedAt = checkedAt,
+            loginStatus = "ok",
+            loginDetail = null,
+            items = items
+        )
+
+    fun encode(result: VerificationRunResult): String = json.encodeToString(result)
+
+    fun decode(raw: String): VerificationRunResult? =
+        runCatching { json.decodeFromString<VerificationRunResult>(raw) }
+            .getOrNull()
+            ?.takeIf { it.items.isNotEmpty() }
+
+    fun brokenIndices(result: VerificationRunResult): List<String> =
+        result.items.filter { it.status != STATUS_PASSED }.map { it.index }
+
+    /**
+     * Emulators cannot mint a hardware-backed ZCA v2 receipt. Only the debug verification
+     * harness may opt in to continue without `x-meta-zca2`; release builds and normal logins
+     * always fail closed.
+     */
+    fun canProceedWithoutZca2(debugBuild: Boolean, verificationOptIn: Boolean): Boolean =
+        debugBuild && verificationOptIn
+
+    /** Maps failures to fixed, sanitized categories; never echoes raw exception details. */
+    fun classifyFailure(raw: String?): String {
+        val text = raw.orEmpty().lowercase()
+        return when {
+            "two-factor" in text || "2fa" in text -> "2FA is not supported"
+            "username/password" in text || "wrong password" in text ||
+                "invalid credentials" in text || "bad password" in text ||
+                "incorrect password" in text -> "invalid credentials"
+            "password encryption" in text || "password key" in text ->
+                "device encryption key unavailable"
+            "attestation" in text || "keystore" in text -> "device attestation unavailable"
+            "rate limit" in text || "rate-limit" in text || "too many requests" in text || "429" in text ->
+                "rate limited"
+            "network" in text || "timeout" in text || "timed out" in text ||
+                "unreachable" in text || "failed to connect" in text || "offline" in text ->
+                "network unavailable"
+            "login" in text || "session" in text || "auth" in text || "password" in text ->
+                "login failed"
+            else -> "request failed"
+        }
+    }
+
+    fun classifyFailure(throwable: Throwable?): String =
+        classifyFailure(throwable?.message ?: throwable?.javaClass?.simpleName)
+
+    fun sanitizeReason(raw: String): String {
+        val singleLine = raw.replace('\n', ' ').replace('\r', ' ').trim()
+        val scrubbed = singleLine
+            .replace(
+                Regex("(?i)\\b(password|passwd|secret|token|username|user|email|session|cookie|api_key|apikey)\\s*[=:]\\s*\\S+"),
+                "$1=<redacted>"
+            )
+            .replace(Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "<email>")
+            .replace(Regex("\\b\\d{6,}\\b"), "<id>")
+            .replace(Regex("\\b[A-Za-z0-9_-]{24,}\\b"), "<redacted>")
+        return scrubbed.take(180)
+    }
+}

@@ -1,0 +1,94 @@
+package dev.animeshvarma.aetherion.verification
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VerificationPolicyTest {
+
+    @Test
+    fun liveItemsMatchAvailabilityPageIndices() {
+        assertEquals(6, VerificationPolicy.LIVE_TOTAL)
+        assertEquals(
+            listOf("001", "002", "003", "004", "005", "027"),
+            VerificationPolicy.liveItems.map { it.index }
+        )
+        assertEquals(
+            listOf("Colour", "Music", "Visibility", "GIF", "Location", "Post Count"),
+            VerificationPolicy.liveItems.map { it.name }
+        )
+    }
+
+    @Test
+    fun allBrokenMarksEveryLiveItemWithSanitizedReason() {
+        val result = VerificationPolicy.allBroken(
+            checkedAt = "2026-12-28T06:30:00Z",
+            reason = "login failed: secret=abc123 user test@example.com 1234567890"
+        )
+        assertEquals(6, result.items.size)
+        assertEquals("failed", result.loginStatus)
+        assertFalse(result.loginDetail.orEmpty().contains("abc123"))
+        assertFalse(result.loginDetail.orEmpty().contains("test@example.com"))
+        assertFalse(result.loginDetail.orEmpty().contains("1234567890"))
+        assertTrue(result.items.all { it.status == VerificationPolicy.STATUS_BROKEN })
+        assertEquals(6, VerificationPolicy.brokenIndices(result).size)
+    }
+
+    @Test
+    fun encodeDecodeRoundTripPreservesItemStatusesAndDetails() {
+        val original = VerificationPolicy.passed(
+            checkedAt = "2026-12-28T06:30:00Z",
+            items = VerificationPolicy.liveItems.mapIndexed { idx, item ->
+                VerificationItemResult(
+                    index = item.index,
+                    name = item.name,
+                    status = if (idx == 2) VerificationPolicy.STATUS_BROKEN else VerificationPolicy.STATUS_PASSED,
+                    detail = if (idx == 2) "read-back failed: server_rejected" else "verified and cleaned up"
+                )
+            }
+        )
+        val raw = VerificationPolicy.encode(original)
+        assertTrue(raw.contains("\"checked_at\":\"2026-12-28T06:30:00Z\""))
+        assertTrue(raw.contains("\"login_status\":\"ok\""))
+        val decoded = VerificationPolicy.decode(raw)
+        assertNotNull(decoded)
+        assertEquals(original, decoded)
+        assertEquals(listOf("003"), VerificationPolicy.brokenIndices(decoded!!))
+        assertNull(VerificationPolicy.decode("not json"))
+        assertNull(VerificationPolicy.decode("""{"schema":1,"checked_at":"x","login_status":"ok","items":[]}"""))
+    }
+
+    @Test
+    fun missingZca2ReceiptFallbackIsDebugVerificationOnly() {
+        assertTrue(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = true))
+        assertFalse(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = false))
+        assertFalse(VerificationPolicy.canProceedWithoutZca2(debugBuild = false, verificationOptIn = true))
+        assertFalse(VerificationPolicy.canProceedWithoutZca2(debugBuild = false, verificationOptIn = false))
+    }
+
+    @Test
+    fun failureClassificationIsFixedAndNeverEchoesSecrets() {
+        val samples = mapOf(
+            "Two-factor verification is required" to "2FA is not supported",
+            "Android Keystore attestation failed" to "device attestation unavailable",
+            "Password encryption key is unavailable. Login stopped." to "device encryption key unavailable",
+            "Instagram rejected the username/password combination." to "invalid credentials",
+            "Instagram rejected (HTTP 429) too many requests" to "rate limited",
+            "Network request failed" to "network unavailable",
+            "login failed for alice password=hunter2 987654321" to "login failed",
+            "unexpected token abcdefghijklmnopqrstuvwxyz0123456789" to "request failed"
+        )
+        for ((raw, expected) in samples) {
+            val safe = VerificationPolicy.classifyFailure(raw)
+            assertEquals(expected, safe)
+            assertFalse(safe.contains("alice"))
+            assertFalse(safe.contains("hunter2"))
+            assertFalse(safe.contains("987654321"))
+            assertFalse(safe.contains("abcdefghijklmnopqrstuvwxyz"))
+        }
+        assertEquals("request failed", VerificationPolicy.classifyFailure(null as String?))
+    }
+}

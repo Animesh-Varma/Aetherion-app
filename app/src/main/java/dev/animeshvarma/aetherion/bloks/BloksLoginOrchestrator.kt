@@ -1,5 +1,7 @@
 package dev.animeshvarma.aetherion.bloks
 
+import dev.animeshvarma.aetherion.BuildConfig
+import dev.animeshvarma.aetherion.verification.VerificationPolicy
 import dev.animeshvarma.aetherion.auth.LoginObserver
 import dev.animeshvarma.aetherion.auth.LoginStep
 import dev.animeshvarma.aetherion.auth.NoopLoginObserver
@@ -87,7 +89,8 @@ class BloksLoginOrchestrator(
     suspend fun login(
         username: String,
         password: String,
-        observer: LoginObserver = NoopLoginObserver
+        observer: LoginObserver = NoopLoginObserver,
+        verificationAllowMissingZca2Receipt: Boolean = false
     ): LoginResult {
         executedSteps.clear()
         deviceFingerprint.clearSession()
@@ -96,7 +99,7 @@ class BloksLoginOrchestrator(
 
         // ---- 0. Attestation headers (x-meta-zca, USDID registration, x-meta-zca2) ----
         observer.step(LoginStep.DEVICE, StepStatus.RUNNING, "preparing attestation")
-        if (!prepareAttestation(observer)) {
+        if (!prepareAttestation(observer, verificationAllowMissingZca2Receipt)) {
             observer.step(LoginStep.DEVICE, StepStatus.FAILED, "attestation unavailable")
             throw AuthFailedException(
                 "Attestation headers are unavailable. Login cannot proceed."
@@ -463,7 +466,8 @@ class BloksLoginOrchestrator(
     // ---------------------------------------------------------------- attestation
 
     suspend fun prepareAttestation(
-        observer: LoginObserver = NoopLoginObserver
+        observer: LoginObserver = NoopLoginObserver,
+        verificationAllowMissingZca2Receipt: Boolean = false
     ): Boolean {
         observer.log(TerminalLevel.INFO, "preparing ZCA v1 AKA proof")
         val zcaV1 = runCatching { zcaAttestationManager.ensureZcaV1Header() }.getOrDefault(false)
@@ -487,6 +491,13 @@ class BloksLoginOrchestrator(
         observer.log(TerminalLevel.INFO, "fetching ZCA v2 receipt")
         val zcaV2 = runCatching { zcaAttestationManager.ensureZca2Receipt() }.getOrDefault(false)
         if (!zcaV2) {
+            if (VerificationPolicy.canProceedWithoutZca2(BuildConfig.DEBUG, verificationAllowMissingZca2Receipt)) {
+                observer.log(
+                    TerminalLevel.WARN,
+                    "ZCA v2 receipt unavailable on emulator; debug verification continues without x-meta-zca2"
+                )
+                return true
+            }
             observer.log(TerminalLevel.ERROR, "ZCA v2 receipt unavailable")
             return false
         }

@@ -4,7 +4,7 @@
 
 **A local-first Android app for Notes, profiles and plugins.**
 
-**Also see:** [Aetherion SDK](https://github.com/Animesh-Varma/Aetherion-SDK) · [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) · [Hub storefront](https://animesh-varma.github.io/Aetherion-hub/) · [SDK availability](https://animesh-varma.github.io/Aetherion-SDK/)
+**Also see:** [Aetherion SDK](https://github.com/Animesh-Varma/Aetherion-SDK) · [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) · [Hub storefront](https://animesh-varma.github.io/Aetherion-hub/) · [SDK availability](https://animesh-varma.github.io/Aetherion-SDK/) · [SDK operations](https://animesh-varma.github.io/Aetherion-SDK/#cat-notes)
 
 Contact: <animesh_varma@protonmail.com>
 

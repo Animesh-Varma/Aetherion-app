@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -1002,6 +1003,7 @@ private fun PluginHubTab(
     onSync: () -> Unit,
     onOpenHub: (String) -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
     PullToRefreshBox(
         isRefreshing = state.hubSyncing,
         onRefresh = onSync,
@@ -1073,6 +1075,16 @@ private fun PluginHubTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        OutlinedButton(
+                            onClick = { uriHandler.openUri(PluginHubLinks.OPERATIONS_URL) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = PluginHubLinks.OPERATIONS_CONTENT_DESCRIPTION
+                                }
+                        ) {
+                            Text(PluginHubLinks.OPERATIONS_LABEL)
+                        }
                         state.hubMessage?.let { message ->
                             Text(
                                 text = message,
