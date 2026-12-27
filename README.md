@@ -2,23 +2,15 @@
 
 # Aetherion
 
-**A local-first Android host for Notes, profiles and Python plugins.**
+**A local-first Android app for Notes, profiles and plugins.**
 
-Repositories:
-
-- **Aetherion-app** (this repo) — Android app, Notes, profiles and plugin manager.
-- **Aetherion-SDK** — Python SDK, UI schema and plugin contract:
-  <https://github.com/Animesh-Varma/Aetherion-SDK>
-- **Aetherion-hub** — public plugin registry and storefront:
-  <https://github.com/Animesh-Varma/Aetherion-hub> · <https://animesh-varma.github.io/Aetherion-hub/>
+**Also see:** [Aetherion SDK](https://github.com/Animesh-Varma/Aetherion-SDK) · [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) · [Hub storefront](https://animesh-varma.github.io/Aetherion-hub/) · [SDK availability](https://animesh-varma.github.io/Aetherion-SDK/)
 
 Contact: <animesh_varma@protonmail.com>
 
-> **Status:** public v0.0.1 (Hedgehog) preview. An early proof of concept for devices and test
-> accounts you control. Use a test account and comply with applicable platform terms.
+> **Status:** public v0.0.1 (Hedgehog) preview. It's an early proof of concept, so expect rough edges. Use it with accounts and devices you control, and follow the platform's terms.
 
-Aetherion is an independent project, not affiliated with, authorized by, or endorsed by Meta
-Platforms, Inc. or Instagram.
+Aetherion is an independent project, not affiliated with, authorized by, or endorsed by Meta Platforms, Inc. or Instagram.
 
 ## Screenshots
 
@@ -26,84 +18,44 @@ Platforms, Inc. or Instagram.
 |---|---|---|---|
 | <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/euterpe.png" width="220" alt="Euterpe plugin detail with harp logo"> | <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> |
 
-## Quick start
+## What Aetherion is
 
-Requirements: JDK 17+, Android SDK, Python 3.14 (`python3.14`, or set `AETHERION_PYTHON`), and
-a 64-bit Android device/emulator.
+Aetherion is a small Android app I'm building in the open. It talks to your account straight from your phone and keeps your session on the device. There's no cloud backend and no separate account to create.
 
-```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug --offline
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+Just want a look around first? Open the app and choose **Preview demo UI** to browse the screens with demo data, offline.
 
-Open the app, sign in with a test account, or choose **Preview demo UI** to inspect the screens
-offline. **Accounts with 2FA are not currently supported.** Signed release builds read the
-keystore configuration from environment variables or
-`~/.config/aetherion/release.properties`; never commit keystores or passwords.
+## What you can do
 
-## Features
+**Your profile and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps.
 
-- **On-device session**: protected sign-in with Android Keystore support; session, device keys
-  and settings stay on-device. Login is fail-closed and never falls back to plaintext or a
-  software key.
-- **Notes**: read, create/replace and delete Notes with text, styles or colors, music,
-  location, GIF, audience and comments. Only Notes writes are exposed (no DMs, follows,
-  posts or stories).
-- **Profile viewer**: open profiles your signed-in account can view, including private mutuals.
-- **Plugin manager**: the app ships no plugin `.py` files. Profile Viewer, Set Note and Euterpe
-  are listed in the public Hub and installed only on explicit request. Installed Hub plugins
-  show **Update available** when the latest Hub snapshot has a different version or bundle hash;
-  updates always run the multi-page consent flow with hash and scope checks. Unofficial local
-  files are unaffected.
-  - Metadata sync fetches manifests, READMEs and optional logos only; pull-to-refresh or
-    **Sync** updates the local cache.
-  - Installing/updating shows plugin details and bundle SHA-256, requested scopes, then a final
-    warning and explicit action. The host verifies the bundle hash and declared permissions
-    before loading a plugin.
-  - **Reviewed** means listed in the Aetherion Hub and reviewed by Aetherion maintainers;
-    it is not a security audit. **Add plugin** imports local `.py` files as Unofficial after a
-    warning and consent, even when the file matches a Hub bundle; local imports are not updated
-    through the Hub.
-  - Declared scopes are enforced by the host (actions, exact HTTPS hosts, storage, encrypted
-    secrets, background work, `no_step`). Notes writes require per-run approval.
-- **Plugin logs**: plugin activity appears in the Logs tab and plugin Activity panel with
-  sensitive values redacted. Host preparation steps are grouped under a collapsible
-  **Aetherion warm up** section.
-- **Euterpe**: local now-playing is limited to user-selected **music apps** (default none) and
-  updates from selected-app media sessions without network waiting; unselected local media is
-  ignored. When no selected app is playing, the **on-by-default** username-only Last.fm fallback
-  reads `lfm.xiffy.nl` best-effort (throttled >=8s): the live now-playing row when present, else
-  the latest scrobbled track. When a track is found, **Attach music** (on by default) searches
-  the music catalog and may attach an approximate match; matching can attach an unintended or
-  close match, so it can be disabled for text-only Notes. Idle Notes never attach music. Idle
-  text and themes/colors are configurable; after selected playback stops, the host waits a
-  fixed two-minute idle grace before switching to the idle Note. Background auto-sync is
-  experimental and requires separate explicit opt-in.
-- **Set Note**: compose a Note with multi-line text, music/location/GIF pickers, styles,
-  audience and comments.
-- **Profile Viewer**: username lookup and in-app profile viewer.
+**Notes, through plugins.** Aetherion supports Notes at the app level, and the Hub's Set Note plugin gives you a composer for them — multi-line text, styles or colours, music, a location, a GIF, an audience and comments. Euterpe can also update your Note automatically from what you're listening to. Notes are the only thing Aetherion writes — it doesn't send DMs, follow people, or post stories.
 
-## Security and limits
+**Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens. Three plugins are on the Hub right now:
 
-- Session cookies, device keys and settings are app-private and excluded from backup where
-  applicable. Plugin secrets use Android Keystore encryption, are masked and are removed when
-  a plugin is disabled or uninstalled. Logs redact usernames, tokens, cookies and secrets.
-- Plugins run in a **restricted in-process Python sandbox** (not OS-process isolation), so only
-  install plugins you trust.
-- Accounts with 2FA (two-factor authentication) are not currently supported. Protocol
-  behaviour and platform terms can change.
-- Euterpe's fallback feed is a community service (not an official Last.fm API), reports live
-  now-playing only when the user's scrobbler sends it and otherwise the latest scrobbled track,
-  and may change or go offline. Local detection requires notification access and selected music
-  apps.
-- Background auto-sync is experimental; it uses a foreground service and notification, is
-  subject to Android background limits and requires explicit opt-in.
-- No cloud backend or broad device coverage.
+- **Profile Viewer** — look up a username and open the profile inside Aetherion, including private accounts you already see as a mutual follower.
+- **Set Note** — compose a Note with text, music, location, a GIF, styles, audience and comments.
+- **Euterpe** — share what you're listening to as your Note, with optional matched music and an idle Note for when nothing is playing.
 
-## Licensing and notices
+You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub.
 
-Copyright (C) 2026 Animesh Varma. Aetherion-app is licensed under **GPL-3.0-or-later**; see
-[LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party
-components (include notices with redistributed binaries). Contributions are accepted
-inbound=outbound under GPL-3.0-or-later with a DCO `Signed-off-by:`; contact
-<animesh_varma@protonmail.com>.
+## Privacy and limits
+
+Your session, device keys and settings stay on your phone. There's no Aetherion server collecting them. Plugin secrets are encrypted with Android Keystore, removed when you disable or uninstall the plugin, and the Logs tab hides sensitive values.
+
+A few things worth knowing before you start:
+
+- **Accounts with 2FA aren't supported yet.** Sign-in won't work on them for now.
+- **Use accounts and devices you control**, and follow the platform's terms. Those terms and the underlying protocol can change, and this is only a v0.0.1 preview.
+- **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub only means the plugin is listed and looked over by Aetherion's maintainer — it isn't a security audit.
+- **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
+- **Euterpe's on-by-default Last.fm fallback** reads a volunteer community feed at `lfm.xiffy.nl`, not an official Last.fm API, so it can lag or go offline. You can turn it off or limit local now-playing to selected music apps.
+
+## Links
+
+- **Aetherion SDK** — Python SDK, UI schema and plugin contract for writing plugins: <https://github.com/Animesh-Varma/Aetherion-SDK>
+- **Aetherion Hub** — plugin listings and storefront: <https://github.com/Animesh-Varma/Aetherion-hub> · <https://animesh-varma.github.io/Aetherion-hub/>
+- **Contact:** <animesh_varma@protonmail.com>
+
+## License
+
+Copyright (C) 2026 Animesh Varma. Aetherion-app is licensed under **GPL-3.0-or-later**; see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party components.
