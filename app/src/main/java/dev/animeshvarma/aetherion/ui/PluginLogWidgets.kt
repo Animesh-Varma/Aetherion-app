@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.animeshvarma.aetherion.network.WarmupLogPolicy
 
 /**
  * Collapsible group for host-performed read-only native preparation steps. Plugin-authored
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 fun AetherionWarmupGroup(
     groupKey: String,
     count: Int,
+    action: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -62,7 +64,7 @@ fun AetherionWarmupGroup(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Aetherion warm up",
+                        text = WarmupLogPolicy.header(action),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface

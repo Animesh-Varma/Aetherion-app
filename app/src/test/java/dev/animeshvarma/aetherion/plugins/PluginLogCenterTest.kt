@@ -28,11 +28,23 @@ class PluginLogCenterTest {
         assertEquals(3, center.logs.value.size)
         assertEquals("Set Note", center.logs.value.last().plugin)
 
-        center.append("Euterpe", "Composer ready.", isWarmup = true)
+        center.append("Euterpe", "Composer ready.", isWarmup = true, warmupAction = "notes.create")
         assertEquals(4, center.logs.value.size)
         assertTrue(center.logs.value.last().isWarmup)
+        assertEquals("notes.create", center.logs.value.last().warmupAction)
 
         center.clear()
         assertTrue(center.logs.value.isEmpty())
+    }
+
+    @Test
+    fun logsAreCappedAtTwoHundredAndOldestEntriesDrop() {
+        assertEquals(200, PluginLogCenter.MAX_LOGS)
+        val center = PluginLogCenter()
+        repeat(250) { index -> center.append("Euterpe", "line $index") }
+        val logs = center.logs.value
+        assertEquals(200, logs.size)
+        assertEquals("line 50", logs.first().message)
+        assertEquals("line 249", logs.last().message)
     }
 }

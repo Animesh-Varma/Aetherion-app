@@ -93,3 +93,16 @@ object PluginTagPolicy {
         return chips
     }
 }
+
+/** Consistent user-facing source and review wording for app cards/details. */
+object PluginReviewPolicy {
+    const val TAG_LABEL = "Reviewed"
+    const val DESCRIPTION =
+        "Listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
+
+    fun sourceLabel(hubReviewed: Boolean, included: Boolean): String = when {
+        hubReviewed -> "Source: Aetherion Hub"
+        included -> "Source: Included app plugin"
+        else -> "Source: Local file"
+    }
+}

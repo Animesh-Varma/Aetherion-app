@@ -253,6 +253,13 @@ private fun CredentialsCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Accounts with 2FA are not currently supported.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             if (errorMessage != null) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.Top) {

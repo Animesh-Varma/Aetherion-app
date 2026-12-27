@@ -50,4 +50,15 @@ class PluginTagPolicyTest {
         assertEquals("Foreground only", empty.single().label)
         assertEquals(PluginTagCategory.MUTED, empty.single().category)
     }
+
+
+    @Test
+    fun reviewedLabelIsSeparateFromSourceAndVersionWording() {
+        assertEquals("Reviewed", PluginReviewPolicy.TAG_LABEL)
+        assertEquals("Source: Aetherion Hub", PluginReviewPolicy.sourceLabel(hubReviewed = true, included = false))
+        assertEquals("Source: Included app plugin", PluginReviewPolicy.sourceLabel(hubReviewed = false, included = true))
+        assertEquals("Source: Local file", PluginReviewPolicy.sourceLabel(hubReviewed = false, included = false))
+        assertTrue(PluginReviewPolicy.DESCRIPTION.contains("reviewed by Aetherion maintainers"))
+        assertTrue(!PluginReviewPolicy.DESCRIPTION.contains("Reviewed in Hub"))
+    }
 }

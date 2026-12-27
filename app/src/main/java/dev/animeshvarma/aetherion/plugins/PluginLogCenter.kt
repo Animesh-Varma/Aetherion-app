@@ -12,7 +12,8 @@ data class PluginLogLine(
     val timestamp: Long,
     val plugin: String,
     val message: String,
-    val isWarmup: Boolean = false
+    val isWarmup: Boolean = false,
+    val warmupAction: String? = null
 )
 
 /** Process-wide, sanitized plugin activity log shown in the Logs tab (plugins only). */
@@ -23,7 +24,12 @@ class PluginLogCenter @Inject constructor() {
     private val _logs = MutableStateFlow<List<PluginLogLine>>(emptyList())
     val logs: StateFlow<List<PluginLogLine>> = _logs.asStateFlow()
 
-    fun append(plugin: String, raw: String, isWarmup: Boolean = false) {
+    fun append(
+        plugin: String,
+        raw: String,
+        isWarmup: Boolean = false,
+        warmupAction: String? = null
+    ) {
         val message = PluginLogSanitizer.sanitize(raw)
         if (message.isBlank()) return
         val label = PluginLogSanitizer.sanitize(plugin).ifBlank { "Plugin" }
@@ -31,8 +37,9 @@ class PluginLogCenter @Inject constructor() {
         synchronized(lock) {
             val current = _logs.value
             val last = current.lastOrNull()
+            val action = if (isWarmup) warmupAction else null
             if (last != null && last.plugin == label && last.message == message &&
-                last.isWarmup == isWarmup && now - last.timestamp in 0..200
+                last.isWarmup == isWarmup && last.warmupAction == action && now - last.timestamp in 0..200
             ) {
                 return
             }
@@ -41,12 +48,17 @@ class PluginLogCenter @Inject constructor() {
                 timestamp = now,
                 plugin = label,
                 message = message,
-                isWarmup = isWarmup
-            )).takeLast(500)
+                isWarmup = isWarmup,
+                warmupAction = action
+            )).takeLast(MAX_LOGS)
         }
     }
 
     fun clear() {
         synchronized(lock) { _logs.value = emptyList() }
+    }
+
+    companion object {
+        const val MAX_LOGS = 200
     }
 }

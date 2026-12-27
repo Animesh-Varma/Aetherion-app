@@ -2,6 +2,7 @@ package dev.animeshvarma.aetherion.plugins
 
 import dev.animeshvarma.aetherion.AppForegroundState
 import dev.animeshvarma.aetherion.network.NativeSteps
+import dev.animeshvarma.aetherion.network.WarmupLog
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
@@ -27,9 +28,9 @@ class NativeStepsDispatcherTest {
 
     private class RecordingSteps : NativeSteps {
         val actions = mutableListOf<String>()
-        override suspend fun prepare(action: String, log: (String) -> Unit) {
+        override suspend fun prepare(action: String, log: (WarmupLog) -> Unit) {
             actions += action
-            log("Prepared $action")
+            log(WarmupLog(action, "Prepared $action"))
         }
     }
 
@@ -84,7 +85,7 @@ class NativeStepsDispatcherTest {
     fun warmupLogReceivesNativePreparationWhilePluginLogActionsUseHostLog() = runBlocking {
         val steps = RecordingSteps()
         val pluginLogs = mutableListOf<String>()
-        val warmupLogs = mutableListOf<String>()
+        val warmupLogs = mutableListOf<WarmupLog>()
         val response = dispatcher(steps).handle(
             parseRequest(),
             permissions = PluginPermissions(actions = listOf("notes.read")),
@@ -92,7 +93,8 @@ class NativeStepsDispatcherTest {
             warmupLog = { warmupLogs += it }
         )
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
-        assertEquals(listOf("Prepared notes.parse"), warmupLogs)
+        assertEquals(listOf("Prepared notes.parse"), warmupLogs.map { it.message })
+        assertEquals("notes.parse", warmupLogs.single().action)
         assertEquals(emptyList<String>(), pluginLogs)
 
         val logRequest = PluginActionRequest(
@@ -110,6 +112,7 @@ class NativeStepsDispatcherTest {
         )
         assertEquals("SUCCESS", logResponse.getValue("status").jsonPrimitive.content)
         assertEquals(listOf("Plugin says hello"), pluginLogs)
-        assertEquals(listOf("Prepared notes.parse"), warmupLogs)
+        assertEquals(listOf("Prepared notes.parse"), warmupLogs.map { it.message })
+        assertEquals("notes.parse", warmupLogs.single().action)
     }
 }

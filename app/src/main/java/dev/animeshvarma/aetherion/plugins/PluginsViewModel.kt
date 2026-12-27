@@ -14,6 +14,7 @@ import dev.animeshvarma.aetherion.network.SessionWarmUp
 import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.NotesOutcome
+import dev.animeshvarma.aetherion.network.WarmupLog
 import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.profile.ViewedProfile
@@ -36,7 +37,8 @@ data class PluginLogEntry(
     val id: Long,
     val timestamp: Long,
     val text: String,
-    val isWarmup: Boolean = false
+    val isWarmup: Boolean = false,
+    val warmupAction: String? = null
 )
 
 data class MusicPickerUiState(
@@ -1492,8 +1494,13 @@ class PluginsViewModel @Inject constructor(
                                     request = request,
                                     approval = approval,
                                     hostLog = { message -> appendLog(message, pluginLabel) },
-                                    warmupLog = { message ->
-                                        appendLog(message, pluginLabel, isWarmup = true)
+                                    warmupLog = { entry ->
+                                        appendLog(
+                                            entry.message,
+                                            pluginLabel,
+                                            isWarmup = true,
+                                            warmupAction = entry.action
+                                        )
                                     },
                                     permissions = grantedPermissions,
                                     pluginId = descriptor.id
@@ -1565,27 +1572,36 @@ class PluginsViewModel @Inject constructor(
         return _state.value.plugins.firstOrNull { it.id == id }
     }
 
-    private fun appendLog(raw: String, pluginTitle: String? = null, isWarmup: Boolean = false) {
+    private fun appendLog(
+        raw: String,
+        pluginTitle: String? = null,
+        isWarmup: Boolean = false,
+        warmupAction: String? = null
+    ) {
         val text = PluginLogSanitizer.sanitize(raw)
         if (text.isBlank()) return
+        val action = if (isWarmup) warmupAction else null
         val label = pluginTitle ?: selectedDescriptor()?.title ?: "Plugin"
         val now = System.currentTimeMillis()
         synchronized(lock) {
             val current = _state.value
             val last = current.logs.lastOrNull()
             if (last == null || last.text != text || last.isWarmup != isWarmup ||
-                now - last.timestamp !in 0..200
+                last.warmupAction != action || now - last.timestamp !in 0..200
             ) {
                 val entry = PluginLogEntry(
                     id = logCounter.incrementAndGet(),
                     timestamp = now,
                     text = text,
-                    isWarmup = isWarmup
+                    isWarmup = isWarmup,
+                    warmupAction = action
                 )
-                _state.value = current.copy(logs = (current.logs + entry).takeLast(500))
+                _state.value = current.copy(
+                    logs = (current.logs + entry).takeLast(PluginLogCenter.MAX_LOGS)
+                )
             }
         }
-        logCenter.append(label, text, isWarmup)
+        logCenter.append(label, text, isWarmup, action)
     }
 
     private val logCounter = logId

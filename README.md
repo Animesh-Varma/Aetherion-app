@@ -35,7 +35,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Open the app, sign in with a test account, or choose **Preview demo UI** to inspect the screens
-offline. Signed release builds read the keystore configuration from environment variables or
+offline. **Accounts with 2FA are not currently supported.** Signed release builds read the
+keystore configuration from environment variables or
 `~/.config/aetherion/release.properties`; never commit keystores or passwords.
 
 ## Features
@@ -57,7 +58,7 @@ offline. Signed release builds read the keystore configuration from environment 
   - Installing/updating shows plugin details and bundle SHA-256, requested scopes, then a final
     warning and explicit action. The host verifies the bundle hash and declared permissions
     before loading a plugin.
-  - **Reviewed in Hub** means listed in the Aetherion Hub and reviewed by Aetherion maintainers;
+  - **Reviewed** means listed in the Aetherion Hub and reviewed by Aetherion maintainers;
     it is not a security audit. **Add plugin** imports local `.py` files as Unofficial after a
     warning and consent, even when the file matches a Hub bundle; local imports are not updated
     through the Hub.
@@ -70,10 +71,12 @@ offline. Signed release builds read the keystore configuration from environment 
   updates from selected-app media sessions without network waiting; unselected local media is
   ignored. When no selected app is playing, the **on-by-default** username-only Last.fm fallback
   reads `lfm.xiffy.nl` best-effort (throttled >=8s): the live now-playing row when present, else
-  the latest scrobbled track. Music is never attached to the Note. Idle text and themes/colors
-  are configurable; after selected playback stops, the host waits a fixed two-minute idle grace
-  before switching to the idle Note. Background auto-sync is experimental and requires separate
-  explicit opt-in.
+  the latest scrobbled track. When a track is found, **Attach music** (on by default) searches
+  the music catalog and may attach an approximate match; matching can attach an unintended or
+  close match, so it can be disabled for text-only Notes. Idle Notes never attach music. Idle
+  text and themes/colors are configurable; after selected playback stops, the host waits a
+  fixed two-minute idle grace before switching to the idle Note. Background auto-sync is
+  experimental and requires separate explicit opt-in.
 - **Set Note**: compose a Note with multi-line text, music/location/GIF pickers, styles,
   audience and comments.
 - **Profile Viewer**: username lookup and in-app profile viewer.
@@ -85,7 +88,8 @@ offline. Signed release builds read the keystore configuration from environment 
   a plugin is disabled or uninstalled. Logs redact usernames, tokens, cookies and secrets.
 - Plugins run in a **restricted in-process Python sandbox** (not OS-process isolation), so only
   install plugins you trust.
-- 2FA login is not supported. Protocol behaviour and platform terms can change.
+- Accounts with 2FA (two-factor authentication) are not currently supported. Protocol
+  behaviour and platform terms can change.
 - Euterpe's fallback feed is a community service (not an official Last.fm API), reports live
   now-playing only when the user's scrobbler sends it and otherwise the latest scrobbled track,
   and may change or go offline. Local detection requires notification access and selected music

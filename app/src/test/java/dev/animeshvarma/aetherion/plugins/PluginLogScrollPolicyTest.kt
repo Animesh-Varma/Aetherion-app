@@ -31,8 +31,8 @@ class PluginLogScrollPolicyTest {
 
     @Test
     fun trimmedSameCountReplacementWithNewIdScrollsDuringRun() {
-        val state = PluginLogScrollPolicy.initial(count = 500, lastId = 500L)
-        val (_, shouldScroll) = PluginLogScrollPolicy.onLogsUpdated(state, 500, 501L, isRunning = true)
+        val state = PluginLogScrollPolicy.initial(count = 200, lastId = 200L)
+        val (_, shouldScroll) = PluginLogScrollPolicy.onLogsUpdated(state, 200, 201L, isRunning = true)
         assertTrue(shouldScroll)
     }
 }

@@ -57,7 +57,7 @@ class InstagramComposerActivityApi(
 
 /** Injected before approved write actions; logs every real read-only step to the Activity panel. */
 interface PreWriteActivity {
-    suspend fun run(log: (String) -> Unit)
+    suspend fun run(action: String, log: (WarmupLog) -> Unit)
 }
 
 class ComposerActivity(
@@ -74,7 +74,8 @@ class ComposerActivity(
         val call: suspend () -> NotesOutcome<Boolean>
     )
 
-    override suspend fun run(log: (String) -> Unit) {
+    override suspend fun run(action: String, log: (WarmupLog) -> Unit) {
+        log(WarmupLog(action, WarmupLogPolicy.triggerLine(action)))
         val core = listOf(
             Step("Checked listening activity", api::listeningNow),
             Step("Checked linked music account", api::spotifyAccountLinking),
@@ -91,12 +92,12 @@ class ComposerActivity(
             .shuffled(random)
             .take(random.nextInt(1, optionalPool.size + 1))
         for (step in core + optional) {
-            executeStep(log, step)
+            executeStep(action, log, step)
         }
-        log("Composer ready.")
+        log(WarmupLog(action, "Composer ready."))
     }
 
-    private suspend fun executeStep(log: (String) -> Unit, step: Step) {
+    private suspend fun executeStep(action: String, log: (WarmupLog) -> Unit, step: Step) {
         val outcome = try {
             step.call()
         } catch (e: CancellationException) {
@@ -106,7 +107,7 @@ class ComposerActivity(
         }
         val ok = (outcome as? NotesOutcome.Success)?.value == true
         val line = if (ok) step.label else "${step.label} (unavailable)"
-        log(line)
+        log(WarmupLog(action, line))
         diagnosticLog("activity=$line")
         if (ok) {
             val wait = jitterMillis().coerceIn(150L, 1400L)

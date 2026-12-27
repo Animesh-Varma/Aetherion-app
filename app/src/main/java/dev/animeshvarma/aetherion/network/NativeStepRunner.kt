@@ -9,7 +9,7 @@ import kotlin.random.Random
 
 /** Host-side automatic preparation run before plugin SDK actions (unless the plugin sets no_step). */
 interface NativeSteps {
-    suspend fun prepare(action: String, log: (String) -> Unit)
+    suspend fun prepare(action: String, log: (WarmupLog) -> Unit)
 }
 
 /**
@@ -31,17 +31,17 @@ class NativeStepRunner(
         val call: suspend () -> NotesOutcome<Boolean>
     )
 
-    override suspend fun prepare(action: String, log: (String) -> Unit) {
+    override suspend fun prepare(action: String, log: (WarmupLog) -> Unit) {
         when (action) {
-            NotesActionRegistry.CREATE -> preWriteActivity.run(log)
+            NotesActionRegistry.CREATE -> preWriteActivity.run(action, log)
             "profile.get", "info.get_profile_id" -> {
-                runSteps(log, profileSteps(), "Profile ready.")
+                runSteps(action, log, profileSteps(), "Profile ready.")
             }
             "notes.parse", NotesActionRegistry.DELETE -> {
-                runSteps(log, notesReadSteps(), "Notes ready.")
+                runSteps(action, log, notesReadSteps(), "Notes ready.")
             }
             "notes.find_music" -> {
-                runSteps(log, musicSteps(), "Music search ready.")
+                runSteps(action, log, musicSteps(), "Music search ready.")
             }
             else -> Unit
         }
@@ -66,7 +66,13 @@ class NativeStepRunner(
             Step("Refreshed profile details", api::profileInfo)
         ).shuffled(random)
 
-    private suspend fun runSteps(log: (String) -> Unit, steps: List<Step>, readyLabel: String) {
+    private suspend fun runSteps(
+        action: String,
+        log: (WarmupLog) -> Unit,
+        steps: List<Step>,
+        readyLabel: String
+    ) {
+        log(WarmupLog(action, WarmupLogPolicy.triggerLine(action)))
         for (step in steps) {
             val outcome = try {
                 step.call()
@@ -77,13 +83,13 @@ class NativeStepRunner(
             }
             val ok = (outcome as? NotesOutcome.Success)?.value == true
             val line = if (ok) step.label else "${step.label} (unavailable)"
-            log(line)
+            log(WarmupLog(action, line))
             diagnosticLog("action_step=$line")
             if (ok) {
                 delayMillis(jitterMillis().coerceIn(150L, 1400L))
             }
         }
-        log(readyLabel)
+        log(WarmupLog(action, readyLabel))
         diagnosticLog("action_step=$readyLabel")
     }
 }

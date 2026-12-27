@@ -181,4 +181,22 @@ class PluginPermissionEnforcementTest {
         )
         assertEquals("SUCCESS", backgroundAllowed.getValue("status").jsonPrimitive.content)
     }
+
+
+    @Test
+    fun findMusicRequiresNotesReadScope() = runBlocking {
+        val request = request(
+            PluginActionDispatcher.ACTION_NOTES_FIND_MUSIC,
+            JsonObject(mapOf("query" to JsonPrimitive("Synthetic Song")))
+        )
+        val denied = dispatcher().handle(
+            request,
+            permissions = PluginPermissions(actions = listOf("media.read", "notes.create"))
+        )
+        assertEquals("FAILED", denied.getValue("status").jsonPrimitive.content)
+        assertEquals(
+            PluginActionDispatcher.ACTION_NOT_PERMITTED_MESSAGE,
+            denied.getValue("error_message").jsonPrimitive.content
+        )
+    }
 }

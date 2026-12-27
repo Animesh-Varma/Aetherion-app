@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.animeshvarma.aetherion.plugins.PluginReviewPolicy
 import dev.animeshvarma.aetherion.plugins.PluginTag
 import dev.animeshvarma.aetherion.plugins.PluginTagCategory
 
@@ -90,5 +91,26 @@ fun PluginTagChips(
                 )
             )
         }
+    }
+}
+
+/** Separate Reviewed tag (never merged into source/version strings). */
+@Composable
+fun ReviewedTag(
+    modifier: Modifier = Modifier,
+    description: String = "Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+) {
+    Surface(
+        modifier = modifier.semantics { contentDescription = description },
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Text(
+            text = PluginReviewPolicy.TAG_LABEL,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }

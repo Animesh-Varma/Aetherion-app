@@ -10,9 +10,10 @@ import org.junit.Test
 class NativeStepRunnerTest {
 
     private class FakeActivity(private val calls: MutableList<String>) : PreWriteActivity {
-        override suspend fun run(log: (String) -> Unit) {
+        override suspend fun run(action: String, log: (WarmupLog) -> Unit) {
             calls += "composer"
-            log("Composer ready.")
+            log(WarmupLog(action, WarmupLogPolicy.triggerLine(action)))
+            log(WarmupLog(action, "Composer ready."))
         }
     }
 
@@ -48,41 +49,52 @@ class NativeStepRunnerTest {
     @Test
     fun createUsesComposerActivity() = runBlocking {
         val calls = mutableListOf<String>()
-        val logs = mutableListOf<String>()
+        val logs = mutableListOf<WarmupLog>()
         runner(calls).prepare(NotesActionRegistry.CREATE) { logs += it }
         assertEquals(listOf("composer"), calls)
-        assertEquals(listOf("Composer ready."), logs)
+        assertEquals(
+            listOf(
+                WarmupLogPolicy.triggerLine(NotesActionRegistry.CREATE),
+                "Composer ready."
+            ),
+            logs.map { it.message }
+        )
+        assertTrue(logs.all { it.action == NotesActionRegistry.CREATE })
     }
 
     @Test
     fun findMusicPerformsMusicSurfaceSteps() = runBlocking {
         val calls = mutableListOf<String>()
-        val logs = mutableListOf<String>()
+        val logs = mutableListOf<WarmupLog>()
         runner(calls).prepare("notes.find_music") { logs += it }
         assertEquals(setOf("listening", "shelf", "filters"), calls.toSet())
         assertEquals(3, calls.size)
-        assertTrue(logs.last() == "Music search ready.")
+        assertEquals(WarmupLogPolicy.triggerLine("notes.find_music"), logs.first().message)
+        assertEquals("Music search ready.", logs.last().message)
+        assertTrue(logs.all { it.action == "notes.find_music" })
     }
 
     @Test
     fun profileAndNotesReadsPerformSurfaceStepsNotMusicSteps() = runBlocking {
         val calls = mutableListOf<String>()
-        val logs = mutableListOf<String>()
+        val logs = mutableListOf<WarmupLog>()
         runner(calls).prepare("profile.get") { logs += it }
         assertEquals(setOf("profile", "viewer"), calls.toSet())
-        assertTrue(logs.last() == "Profile ready.")
+        assertEquals(WarmupLogPolicy.triggerLine("profile.get"), logs.first().message)
+        assertEquals("Profile ready.", logs.last().message)
 
         val noteCalls = mutableListOf<String>()
-        val noteLogs = mutableListOf<String>()
+        val noteLogs = mutableListOf<WarmupLog>()
         runner(noteCalls).prepare(NotesActionRegistry.DELETE) { noteLogs += it }
         assertEquals(setOf("profile", "viewer"), noteCalls.toSet())
-        assertTrue(noteLogs.last() == "Notes ready.")
+        assertEquals(WarmupLogPolicy.triggerLine(NotesActionRegistry.DELETE), noteLogs.first().message)
+        assertEquals("Notes ready.", noteLogs.last().message)
     }
 
     @Test
     fun externalNetworkActionsHaveNoInstagramSteps() = runBlocking {
         val calls = mutableListOf<String>()
-        val logs = mutableListOf<String>()
+        val logs = mutableListOf<WarmupLog>()
         runner(calls).prepare("net.get_text") { logs += it }
         assertTrue(calls.isEmpty())
         assertTrue(logs.isEmpty())

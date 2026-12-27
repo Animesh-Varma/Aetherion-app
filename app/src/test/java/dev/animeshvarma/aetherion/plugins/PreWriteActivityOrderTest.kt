@@ -3,6 +3,8 @@ package dev.animeshvarma.aetherion.plugins
 import dev.animeshvarma.aetherion.AppForegroundState
 
 import dev.animeshvarma.aetherion.network.PreWriteActivity
+import dev.animeshvarma.aetherion.network.WarmupLog
+import dev.animeshvarma.aetherion.network.WarmupLogPolicy
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
@@ -46,9 +48,10 @@ class PreWriteActivityOrderTest {
         private val events: MutableList<String>,
         private val lines: List<String>
     ) : PreWriteActivity {
-        override suspend fun run(log: (String) -> Unit) {
+        override suspend fun run(action: String, log: (WarmupLog) -> Unit) {
             events += "activity"
-            lines.forEach(log)
+            log(WarmupLog(action, WarmupLogPolicy.triggerLine(action)))
+            lines.forEach { log(WarmupLog(action, it)) }
         }
     }
 
@@ -84,7 +87,14 @@ class PreWriteActivityOrderTest {
         )
         assertEquals("SUCCESS", response.getValue("status").toString().trim('"'))
         assertEquals(listOf("activity", "create"), events)
-        assertEquals(listOf("Checked feed", "Composer ready."), hostLogs)
+        assertEquals(
+            listOf(
+                WarmupLogPolicy.triggerLine("notes.create"),
+                "Checked feed",
+                "Composer ready."
+            ),
+            hostLogs
+        )
         assertEquals(1, transport.calls)
     }
 

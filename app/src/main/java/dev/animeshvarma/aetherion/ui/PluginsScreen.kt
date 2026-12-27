@@ -79,6 +79,7 @@ import dev.animeshvarma.aetherion.plugins.PluginConsentAction
 import dev.animeshvarma.aetherion.plugins.PluginConsentFlowPolicy
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginPermissions
+import dev.animeshvarma.aetherion.plugins.PluginReviewPolicy
 import dev.animeshvarma.aetherion.plugins.PluginTagPolicy
 import dev.animeshvarma.aetherion.plugins.PluginUpdateInfo
 import dev.animeshvarma.aetherion.plugins.PluginUpdatePolicy
@@ -488,11 +489,7 @@ private fun PluginInstalledCard(
                         )
                     }
                     Text(
-                        text = when {
-                            plugin.hubReviewed -> "Source: Aetherion Hub"
-                            plugin.isIncluded -> "Source: Included app plugin"
-                            else -> "Source: Local file"
-                        },
+                        text = PluginReviewPolicy.sourceLabel(plugin.hubReviewed, plugin.isIncluded),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -655,16 +652,17 @@ private fun PluginInstalledCard(
 
 @Composable
 private fun PluginSourceBadge(plugin: PluginDescriptor) {
-    val label = when {
-        plugin.hubReviewed -> "Reviewed in Hub"
-        plugin.isIncluded -> "Included"
-        else -> "Unofficial — at your own risk"
+    if (plugin.hubReviewed) {
+        ReviewedTag(
+            description = "plugin-source:${plugin.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+        )
+        return
     }
-    val description = when {
-        plugin.hubReviewed ->
-            "Listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
-        plugin.isIncluded -> "Included app-owned plugin from Aetherion's own manifest"
-        else -> "Unofficial plugin — at your own risk"
+    val label = if (plugin.isIncluded) "Included" else "Unofficial — at your own risk"
+    val description = if (plugin.isIncluded) {
+        "Included app-owned plugin from Aetherion's own manifest"
+    } else {
+        "Unofficial plugin — at your own risk"
     }
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -873,7 +871,7 @@ private fun PluginConsentDialog(
                             )
                         } else if (plugin.hubReviewed) {
                             Text(
-                                text = "Reviewed in Hub means listed in the Aetherion Hub and reviewed by " +
+                                text = "Reviewed means listed in the Aetherion Hub and reviewed by " +
                                     "Aetherion maintainers; it is not a security audit or security guarantee.",
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1185,21 +1183,9 @@ private fun HubPluginCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            modifier = Modifier.semantics {
-                                contentDescription = "hub-reviewed:${manifest.id}: listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
-                            }
-                        ) {
-                            Text(
-                                text = "Reviewed in Hub",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        ReviewedTag(
+                            description = "hub-reviewed:${manifest.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+                        )
                     }
                 }
             }
@@ -1288,7 +1274,7 @@ private fun HubPluginDetailScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "v${manifest.version} · Reviewed in Hub",
+                                text = "v${manifest.version}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1343,12 +1329,20 @@ private fun HubPluginDetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = "Reviewed in Hub · ${manifest.version}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "v${manifest.version}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ReviewedTag(
+                                        description = "hub-detail-reviewed:${manifest.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+                                    )
+                                }
                             }
                         }
                         if (manifest.description.isNotBlank()) {
@@ -1365,7 +1359,7 @@ private fun HubPluginDetailScreen(
                             )
                         )
                         Text(
-                            text = "Reviewed in Hub means listed in the Aetherion Hub and reviewed by " +
+                            text = "Reviewed means listed in the Aetherion Hub and reviewed by " +
                                 "Aetherion maintainers; it is not a security audit. Plugins run in " +
                                 "a restricted in-process Python sandbox (not OS-process isolation).",
                             style = MaterialTheme.typography.bodySmall,

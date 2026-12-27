@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.network
 
+import dev.animeshvarma.aetherion.notes.NotesActionRegistry
 import dev.animeshvarma.aetherion.notes.NotesApi
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesErrorMapper
@@ -58,14 +59,15 @@ class ComposerActivityTest {
                 random = Random(seed),
                 diagnosticLog = {}
             )
-            activity.run { logs += it }
+            activity.run(NotesActionRegistry.CREATE) { logs += it.message }
             assertEquals(listOf("listening", "spotify", "music_shelf"), api.calls.take(3))
             assertTrue(api.calls.size in 4..6)
             assertEquals(api.calls.size, delays.size)
             assertTrue(delays.all { it == 250L })
             assertEquals("Composer ready.", logs.last())
             assertEquals(
-                api.calls.map { stepForCall.getValue(it) } + "Composer ready.",
+                listOf(WarmupLogPolicy.triggerLine(NotesActionRegistry.CREATE)) +
+                    api.calls.map { stepForCall.getValue(it) } + "Composer ready.",
                 logs
             )
             orders += api.calls
@@ -88,12 +90,13 @@ class ComposerActivityTest {
             random = Random(0),
             diagnosticLog = {}
         )
-        activity.run { logs += it }
-        assertTrue(logs[0].endsWith("(unavailable)"))
+        activity.run(NotesActionRegistry.CREATE) { logs += it.message }
+        assertEquals(WarmupLogPolicy.triggerLine(NotesActionRegistry.CREATE), logs[0])
         assertTrue(logs[1].endsWith("(unavailable)"))
-        assertFalse(logs[2].endsWith("(unavailable)"))
+        assertTrue(logs[2].endsWith("(unavailable)"))
+        assertFalse(logs[3].endsWith("(unavailable)"))
         assertEquals("Composer ready.", logs.last())
-        assertEquals("Loaded music shelf", logs[2])
+        assertEquals("Loaded music shelf", logs[3])
         assertEquals(api.calls.size - 2, delays.size)
     }
 

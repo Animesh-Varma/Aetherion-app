@@ -60,7 +60,8 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
         PluginLogDisplayPolicy.group(
             items = logs.reversed(),
             isWarmup = { it.isWarmup },
-            keyOf = { it.id.toString() }
+            keyOf = { it.id.toString() },
+            warmupActionOf = { it.warmupAction }
         )
     }
 
@@ -124,7 +125,8 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
                         is PluginLogDisplayItem.WarmupGroup ->
                             AetherionWarmupGroup(
                                 groupKey = item.key,
-                                count = item.values.size
+                                count = item.values.size,
+                                action = item.action
                             ) {
                                 item.values.forEach { entry ->
                                     WarmupLogText(

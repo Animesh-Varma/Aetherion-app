@@ -94,10 +94,12 @@ import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginLogScrollPolicy
+import dev.animeshvarma.aetherion.plugins.PluginLogCenter
 import dev.animeshvarma.aetherion.plugins.PluginLogDisplayItem
 import dev.animeshvarma.aetherion.plugins.PluginLogDisplayPolicy
 import dev.animeshvarma.aetherion.plugins.PluginLogEntry
 import dev.animeshvarma.aetherion.plugins.PluginPersistenceCodec
+import dev.animeshvarma.aetherion.plugins.PluginReviewPolicy
 import dev.animeshvarma.aetherion.plugins.PluginTagPolicy
 import dev.animeshvarma.aetherion.plugins.PluginRunApproval
 import dev.animeshvarma.aetherion.plugins.PluginStyleOption
@@ -350,9 +352,10 @@ fun PluginSettingsScreen(
                 }
 
                 val activityItems = PluginLogDisplayPolicy.group(
-                    items = state.logs.takeLast(80),
+                    items = state.logs.takeLast(PluginLogCenter.MAX_LOGS),
                     isWarmup = { it.isWarmup },
-                    keyOf = { it.id.toString() }
+                    keyOf = { it.id.toString() },
+                    warmupActionOf = { it.warmupAction }
                 )
                 LazyColumn(
                     state = listState,
@@ -381,17 +384,19 @@ fun PluginSettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    text = when {
-                                        plugin.hubReviewed ->
-                                            "Source: Aetherion Hub · reviewed by Aetherion maintainers (not a security audit)"
-                                        plugin.isIncluded ->
-                                            "Source: Included app plugin"
-                                        else ->
-                                            "Source: Local file · Unofficial — at your own risk"
+                                    text = if (plugin.isUnofficial) {
+                                        "Source: Local file · Unofficial — at your own risk"
+                                    } else {
+                                        PluginReviewPolicy.sourceLabel(plugin.hubReviewed, plugin.isIncluded)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (plugin.hubReviewed) {
+                                    ReviewedTag(
+                                        description = "plugin-overview-reviewed:${plugin.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+                                    )
+                                }
                                 PluginTagChips(
                                     tags = PluginTagPolicy.tags(
                                         permissions = plugin.permissions,
@@ -579,7 +584,8 @@ fun PluginSettingsScreen(
                                 is PluginLogDisplayItem.WarmupGroup ->
                                     AetherionWarmupGroup(
                                         groupKey = item.key,
-                                        count = item.values.size
+                                        count = item.values.size,
+                                        action = item.action
                                     ) {
                                         item.values.forEach { entry ->
                                             PluginLogRow(entry = entry, timeFormat = timeFormat)
@@ -1632,13 +1638,13 @@ private fun PluginLogRow(
 @Composable
 private fun PluginHeaderBadge(plugin: PluginDescriptor) {
     val label = when {
-        plugin.hubReviewed -> "Reviewed in Hub"
+        plugin.hubReviewed -> PluginReviewPolicy.TAG_LABEL
         plugin.isIncluded -> "Included"
         else -> "Unofficial — at your own risk"
     }
     val description = when {
         plugin.hubReviewed ->
-            "plugin-header-source:${plugin.id}: Reviewed in Hub — listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
+            "plugin-header-source:${plugin.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
         plugin.isIncluded ->
             "plugin-header-source:${plugin.id}: Included — from Aetherion's app-owned manifest"
         else ->

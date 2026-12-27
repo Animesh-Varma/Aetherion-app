@@ -6,6 +6,7 @@ import dev.animeshvarma.aetherion.network.ExternalJsonClient
 import dev.animeshvarma.aetherion.network.ExternalTextClient
 import dev.animeshvarma.aetherion.network.NativeSteps
 import dev.animeshvarma.aetherion.network.PreWriteActivity
+import dev.animeshvarma.aetherion.network.WarmupLog
 import dev.animeshvarma.aetherion.network.interceptors.LoggingInterceptor
 import dev.animeshvarma.aetherion.notes.NotesActionClassification
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
@@ -60,7 +61,7 @@ class PluginActionDispatcher(
         permissions: PluginPermissions,
         approval: PluginRunApproval? = null,
         hostLog: (String) -> Unit = {},
-        warmupLog: (String) -> Unit = hostLog,
+        warmupLog: (WarmupLog) -> Unit = { entry -> hostLog(entry.message) },
         pluginId: String? = null
     ): JsonObject {
         val action = request.action
@@ -151,13 +152,13 @@ class PluginActionDispatcher(
     private suspend fun prepareNative(
         action: String,
         permissions: PluginPermissions,
-        hostLog: (String) -> Unit
+        warmupLog: (WarmupLog) -> Unit
     ) {
         if (permissions.noStep) return
         if (nativeSteps != null) {
-            nativeSteps.prepare(action, hostLog)
+            nativeSteps.prepare(action, warmupLog)
         } else if (action == NotesActionRegistry.CREATE) {
-            preWriteActivity?.run(hostLog)
+            preWriteActivity?.run(action, warmupLog)
         }
     }
 
