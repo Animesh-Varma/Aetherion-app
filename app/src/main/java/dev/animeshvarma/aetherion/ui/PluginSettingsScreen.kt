@@ -92,8 +92,11 @@ import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginLogScrollPolicy
+import dev.animeshvarma.aetherion.plugins.PluginLogDisplayItem
+import dev.animeshvarma.aetherion.plugins.PluginLogDisplayPolicy
 import dev.animeshvarma.aetherion.plugins.PluginLogEntry
 import dev.animeshvarma.aetherion.plugins.PluginPersistenceCodec
+import dev.animeshvarma.aetherion.plugins.PluginTagPolicy
 import dev.animeshvarma.aetherion.plugins.PluginRunApproval
 import dev.animeshvarma.aetherion.plugins.PluginStyleOption
 import dev.animeshvarma.aetherion.plugins.PluginUiField
@@ -230,32 +233,43 @@ fun PluginSettingsScreen(
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = plugin.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PluginLogo(
+                            logo = plugin.logo,
+                            title = plugin.title,
+                            size = 32.dp,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(10.dp))
+                        Column {
                             Text(
-                                text = buildString {
-                                    if (!plugin.isUnofficial) {
-                                        append("v${plugin.version}")
-                                        if (plugin.publisher.isNotBlank()) append(" · by ${plugin.publisher}")
-                                    } else {
-                                        append("Local file")
-                                    }
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = plugin.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.width(6.dp))
-                            PluginHeaderBadge(plugin)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = buildString {
+                                        if (!plugin.isUnofficial) {
+                                            append("v${plugin.version}")
+                                            if (plugin.publisher.isNotBlank()) append(" · by ${plugin.publisher}")
+                                        } else {
+                                            append("Local file")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                PluginHeaderBadge(plugin)
+                            }
                         }
                     }
                 }
@@ -332,6 +346,11 @@ fun PluginSettingsScreen(
                     }
                 }
 
+                val activityItems = PluginLogDisplayPolicy.group(
+                    items = state.logs.takeLast(80),
+                    isWarmup = { it.isWarmup },
+                    keyOf = { it.id.toString() }
+                )
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -358,12 +377,24 @@ fun PluginSettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    PluginBehaviorBadge(plugin)
-                                }
+                                Text(
+                                    text = when {
+                                        plugin.hubReviewed ->
+                                            "Source: Aetherion Hub · reviewed by Aetherion maintainers (not a security audit)"
+                                        plugin.isIncluded ->
+                                            "Source: Included app plugin"
+                                        else ->
+                                            "Source: Local file · Unofficial — at your own risk"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                PluginTagChips(
+                                    tags = PluginTagPolicy.tags(
+                                        permissions = plugin.permissions,
+                                        backgroundSyncSeconds = plugin.backgroundSyncSeconds
+                                    )
+                                )
                                 if (plugin.permissions.backgroundWork || plugin.backgroundSyncSeconds > 0) {
                                     val autoEnabled = plugin.id in state.backgroundAutoPluginIds
                                     Row(
@@ -535,10 +566,22 @@ fun PluginSettingsScreen(
                         }
                     } else {
                         items(
-                            items = state.logs.takeLast(12),
-                            key = { entry -> "log_${entry.id}" }
-                        ) { entry ->
-                            PluginLogRow(entry = entry, timeFormat = timeFormat)
+                            items = activityItems,
+                            key = { item -> item.key }
+                        ) { item ->
+                            when (item) {
+                                is PluginLogDisplayItem.Single ->
+                                    PluginLogRow(entry = item.value, timeFormat = timeFormat)
+                                is PluginLogDisplayItem.WarmupGroup ->
+                                    AetherionWarmupGroup(
+                                        groupKey = item.key,
+                                        count = item.values.size
+                                    ) {
+                                        item.values.forEach { entry ->
+                                            PluginLogRow(entry = entry, timeFormat = timeFormat)
+                                        }
+                                    }
+                            }
                         }
                     }
                 }
@@ -625,10 +668,15 @@ private fun PluginField(
                     onValueChange = { text -> onChange(JsonPrimitive(text)) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = "plugin-control:$fieldKey:string" },
+                        .semantics {
+                            contentDescription = "plugin-control:$fieldKey:string" +
+                                if (field.multiline) ":multiline" else ""
+                        },
                     label = { Text(field.label) },
                     supportingText = fieldDescription(field),
-                    singleLine = true,
+                    singleLine = !field.multiline,
+                    minLines = if (field.multiline) 2 else 1,
+                    maxLines = if (field.multiline) 8 else 1,
                     enabled = enabled,
                     visualTransformation = if (isSecret) {
                         PasswordVisualTransformation()
@@ -637,6 +685,8 @@ private fun PluginField(
                     },
                     keyboardOptions = if (isSecret) {
                         KeyboardOptions(keyboardType = KeyboardType.Password)
+                    } else if (field.multiline) {
+                        KeyboardOptions(keyboardType = KeyboardType.Text)
                     } else {
                         KeyboardOptions.Default
                     }
@@ -1055,9 +1105,7 @@ private fun PluginDropdownField(
             Text(
                 text = field.description,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -1103,8 +1151,8 @@ private fun fieldDescription(field: PluginUiField): (@Composable () -> Unit)? =
         {
             Text(
                 text = field.description,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -1491,8 +1539,6 @@ private fun PluginLogRow(
         text = "[$stamp] ${entry.text}",
         fontSize = 11.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = "plugin-log" }
@@ -1503,13 +1549,13 @@ private fun PluginLogRow(
 @Composable
 private fun PluginHeaderBadge(plugin: PluginDescriptor) {
     val label = when {
-        plugin.hubReviewed -> "Reviewed"
+        plugin.hubReviewed -> "Reviewed in Hub"
         plugin.isIncluded -> "Included"
         else -> "Unofficial — at your own risk"
     }
     val description = when {
         plugin.hubReviewed ->
-            "plugin-header-source:${plugin.id}: Reviewed — listed in the authoritative Aetherion Hub manifest; curation only, not a security audit"
+            "plugin-header-source:${plugin.id}: Reviewed in Hub — listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
         plugin.isIncluded ->
             "plugin-header-source:${plugin.id}: Included — from Aetherion's app-owned manifest"
         else ->

@@ -218,6 +218,9 @@ class PluginAutoSync @Inject constructor(
                             permissions = descriptor.permissions,
                             approval = PluginRunApproval(approved = true),
                             hostLog = { message -> logCenter.append(descriptor.title, message) },
+                            warmupLog = { message ->
+                                logCenter.append(descriptor.title, message, isWarmup = true)
+                            },
                             pluginId = descriptor.id
                         )
                     }

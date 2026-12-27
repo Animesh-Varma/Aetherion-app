@@ -32,7 +32,8 @@ import javax.inject.Inject
 data class PluginLogEntry(
     val id: Long,
     val timestamp: Long,
-    val text: String
+    val text: String,
+    val isWarmup: Boolean = false
 )
 
 data class MusicPickerUiState(
@@ -181,7 +182,7 @@ class PluginsViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         plugins = plugins,
                         loadingPlugins = false,
-                        pluginLoadError = if (plugins.isEmpty()) "No installed plugins." else null,
+                        pluginLoadError = null,
                         enabledPluginIds = enabled,
                         backgroundAutoPluginIds = auto,
                         hiddenBuiltInCount = hiddenBuiltIns,
@@ -209,12 +210,14 @@ class PluginsViewModel @Inject constructor(
             val snapshot = withContext(Dispatchers.IO) { hubRepository.localSnapshot() }
             val fromCache = withContext(Dispatchers.IO) { hubRepository.isFromCache() }
             synchronized(lock) {
-                _state.value = _state.value.copy(
+                val current = _state.value
+                _state.value = current.copy(
                     hubPlugins = snapshot.plugins,
                     hubUpdated = snapshot.updated,
                     hubFromCache = fromCache,
                     hubLoading = false,
-                    hubError = null
+                    hubError = null,
+                    plugins = attachHubLogos(current.plugins, snapshot.plugins)
                 )
             }
         }
@@ -244,7 +247,8 @@ class PluginsViewModel @Inject constructor(
                         hubUpdated = outcome.snapshot.updated,
                         hubFromCache = true,
                         hubMessage = "Hub synced (${outcome.snapshot.plugins.size} plugins).",
-                        hubError = null
+                        hubError = null,
+                        plugins = attachHubLogos(current.plugins, outcome.snapshot.plugins)
                     )
                     is HubSyncOutcome.Failure -> current.copy(
                         hubSyncing = false,
@@ -300,7 +304,7 @@ class PluginsViewModel @Inject constructor(
             )
         }
         if (!descriptor.hubReviewed) return false
-        val previous = store.grantedPermissions(descriptor.id) ?: return true
+        val previous = store.grantedPermissions(descriptor.id) ?: return false
         return descriptor.permissions.expandedFrom(previous)
     }
 
@@ -736,8 +740,8 @@ class PluginsViewModel @Inject constructor(
             fail("A local plugin with this ID is already installed.")
             return
         }
-        val descriptor = manifestRepository.hubDescriptor(manifest)
-        // Brand-new installs always require the 10-second warning/consent, even if stale consent
+        val descriptor = manifestRepository.hubDescriptor(manifest, entry.logo)
+        // Brand-new installs always require the countdown warning/consent, even if stale consent
         // data exists from an earlier build; only already-installed Hub updates may use opt-out.
         if (installed == null || consentRequired(descriptor)) {
             synchronized(lock) {
@@ -747,8 +751,8 @@ class PluginsViewModel @Inject constructor(
                     pendingConsent = PendingPluginConsent(
                         descriptor = descriptor,
                         action = PluginConsentAction.HUB_INSTALL,
-                        permissionsExpanded = consentExpanded(descriptor),
-                        backgroundSyncChanged = backgroundSyncChanged(descriptor),
+                        permissionsExpanded = if (installed == null) false else consentExpanded(descriptor),
+                        backgroundSyncChanged = if (installed == null) false else backgroundSyncChanged(descriptor),
                         holdSeconds = HUB_INSTALL_HOLD_SECONDS,
                         hubEntry = entry
                     )
@@ -1428,6 +1432,9 @@ class PluginsViewModel @Inject constructor(
                                     request = request,
                                     approval = approval,
                                     hostLog = { message -> appendLog(message, pluginLabel) },
+                                    warmupLog = { message ->
+                                        appendLog(message, pluginLabel, isWarmup = true)
+                                    },
                                     permissions = grantedPermissions,
                                     pluginId = descriptor.id
                                 )
@@ -1465,12 +1472,33 @@ class PluginsViewModel @Inject constructor(
         }
     }
 
+    private fun attachHubLogos(
+        plugins: List<PluginDescriptor>,
+        hubs: List<HubPluginEntry>
+    ): List<PluginDescriptor> {
+        if (plugins.isEmpty()) return plugins
+        val logos = hubs.associate { it.id to it.logo }
+        return plugins.map { plugin ->
+            if (plugin.source == "hub") {
+                plugin.copy(logo = logos[plugin.id].orEmpty())
+            } else {
+                plugin
+            }
+        }
+    }
+
+    fun clearPluginMessage() {
+        synchronized(lock) {
+            _state.value = _state.value.copy(pluginMessage = null, pluginMessageIsError = false)
+        }
+    }
+
     private fun selectedDescriptor(): PluginDescriptor? {
         val id = _state.value.selectedPluginId ?: return null
         return _state.value.plugins.firstOrNull { it.id == id }
     }
 
-    private fun appendLog(raw: String, pluginTitle: String? = null) {
+    private fun appendLog(raw: String, pluginTitle: String? = null, isWarmup: Boolean = false) {
         val text = PluginLogSanitizer.sanitize(raw)
         if (text.isBlank()) return
         val label = pluginTitle ?: selectedDescriptor()?.title ?: "Plugin"
@@ -1478,16 +1506,19 @@ class PluginsViewModel @Inject constructor(
         synchronized(lock) {
             val current = _state.value
             val last = current.logs.lastOrNull()
-            if (last == null || last.text != text || now - last.timestamp !in 0..200) {
+            if (last == null || last.text != text || last.isWarmup != isWarmup ||
+                now - last.timestamp !in 0..200
+            ) {
                 val entry = PluginLogEntry(
                     id = logCounter.incrementAndGet(),
                     timestamp = now,
-                    text = text
+                    text = text,
+                    isWarmup = isWarmup
                 )
                 _state.value = current.copy(logs = (current.logs + entry).takeLast(500))
             }
         }
-        logCenter.append(label, text)
+        logCenter.append(label, text, isWarmup)
     }
 
     private val logCounter = logId

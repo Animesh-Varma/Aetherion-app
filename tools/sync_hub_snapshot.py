@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build app/src/main/assets/hub_snapshot.json from the sibling Aetherion-hub repo.
 
-Only manifests and plugin READMEs are bundled in the app snapshot; .py bundles are never
-downloaded or cached by the app's metadata sync.
+Only manifests, plugin READMEs and optional logos are bundled in the app snapshot; .py bundles
+are never downloaded or cached by the app's metadata sync.
 """
 import argparse
 import json
@@ -23,7 +23,17 @@ def main():
     for entry in index.get("plugins", []):
         manifest = json.loads((hub / entry["manifest"]).read_text(encoding="utf-8"))
         readme = (hub / entry["readme"]).read_text(encoding="utf-8")
-        plugins.append({"id": entry["id"], "manifest": manifest, "readme": readme})
+        item = {"id": entry["id"], "manifest": manifest, "readme": readme}
+        logo_path = manifest.get("logo", "")
+        if logo_path:
+            expected = f"plugins/{entry['id']}/logo.svg"
+            if not isinstance(logo_path, str) or logo_path != expected:
+                raise SystemExit(f"unsafe logo path for {entry['id']}: {logo_path!r}")
+            logo_file = hub / logo_path
+            if not logo_file.is_file():
+                raise SystemExit(f"missing logo for {entry['id']}: {logo_path}")
+            item["logo"] = logo_file.read_text(encoding="utf-8")
+        plugins.append(item)
     snapshot = {
         "schema": 1,
         "updated": index.get("updated", ""),
@@ -32,7 +42,7 @@ def main():
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {out} ({len(plugins)} plugins, manifests/README only)")
+    print(f"wrote {out} ({len(plugins)} plugins, manifests/README/logos only)")
 
 
 if __name__ == "__main__":

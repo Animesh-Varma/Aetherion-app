@@ -38,8 +38,16 @@ class IntField(UIField):
         return data
 
 class StringField(UIField):
-    def __init__(self, label: str, default: str = "", description: str = "", persistent: bool = False):
+    def __init__(self, label: str, default: str = "", description: str = "", persistent: bool = False,
+                 multiline: bool = False):
         super().__init__("string", label, default, description, persistent=persistent)
+        self.multiline = bool(multiline)
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = super().to_dict()
+        if self.multiline:
+            data["multiline"] = True
+        return data
 
 class DropdownField(UIField):
     def __init__(self, label: str, options: List[str], default: str = "", description: str = "",

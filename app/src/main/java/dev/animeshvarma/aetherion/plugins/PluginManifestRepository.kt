@@ -43,7 +43,13 @@ class PluginManifestRepository(
                 }
                 if (hubManifest != null) {
                     usedIds += hubManifest.id
-                    result += hubManifest.toDescriptor(source = "hub", hubReviewed = true)
+                    val logo = runCatching { hubRegistry.resolveLogo(item.module, hash) }
+                        .getOrDefault("")
+                    result += hubManifest.toDescriptor(
+                        source = "hub",
+                        hubReviewed = true,
+                        logo = logo
+                    )
                 } else {
                     // Legacy/local compiled .pyc files are not rendered as unofficial: they
                     // need an authoritative Hub manifest to declare scopes.
@@ -72,8 +78,8 @@ class PluginManifestRepository(
 
     fun bundledManifest(): List<PluginManifest> = bundled
 
-    fun hubDescriptor(manifest: PluginManifest): PluginDescriptor =
-        manifest.toDescriptor(source = "hub", hubReviewed = true)
+    fun hubDescriptor(manifest: PluginManifest, logo: String = ""): PluginDescriptor =
+        manifest.toDescriptor(source = "hub", hubReviewed = true, logo = logo)
 
     fun unofficialDescriptor(
         staged: StagedPluginImport,
@@ -98,7 +104,8 @@ class PluginManifestRepository(
 
     private fun PluginManifest.toDescriptor(
         source: String,
-        hubReviewed: Boolean
+        hubReviewed: Boolean,
+        logo: String = ""
     ): PluginDescriptor = PluginDescriptor(
         module = module,
         id = id,
@@ -108,6 +115,7 @@ class PluginManifestRepository(
         publisher = publisher,
         source = source,
         hubReviewed = hubReviewed,
+        logo = logo,
         hash = hash,
         actionLabel = actionLabel.ifBlank { "Run" },
         confirmRun = confirmRun,

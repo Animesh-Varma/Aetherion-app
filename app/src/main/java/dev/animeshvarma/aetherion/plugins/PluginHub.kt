@@ -10,7 +10,8 @@ import java.io.File
 data class HubPluginEntry(
     val id: String = "",
     val manifest: PluginManifest = PluginManifest(),
-    val readme: String = ""
+    val readme: String = "",
+    val logo: String = ""
 )
 
 @Serializable
@@ -70,15 +71,42 @@ interface PluginHubRepository : HubPluginRegistry {
 /** Resolves authoritative Hub manifests for plugin bundles from the local/cache snapshot. */
 interface HubPluginRegistry {
     suspend fun resolve(module: String, bundleHash: String): PluginManifest?
+
+    /** Optional sanitized SVG snapshot for the matching Hub entry (empty = monogram fallback). */
+    suspend fun resolveLogo(module: String, bundleHash: String): String = ""
 }
 
 object HubSnapshotPolicy {
     private const val MANIFEST_PATH_PATTERN = "^plugins/[A-Za-z0-9_-]+/manifest\\.json$"
     private const val README_PATH_PATTERN = "^plugins/[A-Za-z0-9_-]+/README\\.md$"
+    private const val LOGO_PATH_PATTERN = "^plugins/([A-Za-z0-9_-]+)/logo\\.svg$"
+    private const val MAX_LOGO_BYTES = 64_000
 
     fun safeManifestPath(path: String): Boolean = Regex(MANIFEST_PATH_PATTERN).matches(path)
     fun safeReadmePath(path: String): Boolean = Regex(README_PATH_PATTERN).matches(path)
     fun safePluginFolder(id: String): Boolean = Regex("^[A-Za-z0-9_-]+$").matches(id)
+
+    fun safeLogoPath(pluginId: String, path: String): Boolean {
+        val match = Regex(LOGO_PATH_PATTERN).matchEntire(path) ?: return false
+        return match.groupValues[1] == pluginId
+    }
+
+    /** Only tiny static SVG documents using the app's tiny renderer subset are cached. */
+    fun sanitizeLogoSvg(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty() || text.length > MAX_LOGO_BYTES) return null
+        if (!text.startsWith("<svg")) return null
+        if (!text.endsWith("</svg>")) return null
+        val lower = text.lowercase()
+        val forbidden = listOf(
+            "<script", "<style", "<foreignobject", "<image", "<use", "<iframe",
+            "<!doctype", "<!entity", "href=", "onload=", "onerror=", "javascript:",
+            "data:", "<animate", "<set", "<audio", "<video"
+        )
+        if (forbidden.any { it in lower }) return null
+        if (Regex("<[^>]{2048,}>").containsMatchIn(text)) return null
+        return text
+    }
 
     /** Explicit bundle validation; only called from the on-demand install path, never sync(). */
     fun validateManifest(manifest: PluginManifest): String? {
@@ -119,12 +147,28 @@ object HubSnapshotPolicy {
             manifest.hubReviewed &&
             manifest.module == "custom.${manifest.id}" &&
             manifest.hash.equals(entry.hash, ignoreCase = true) &&
+            (manifest.logo.isBlank() || safeLogoPath(manifest.id, manifest.logo)) &&
             PluginManifestRepository.validManifest(manifest)
 
-    fun parseSnapshot(raw: String): HubSnapshot? =
-        runCatching { PluginJson.json.decodeFromString(HubSnapshot.serializer(), raw) }
-            .getOrNull()
-            ?.takeIf { it.schema == 1 }
+    fun parseSnapshot(raw: String): HubSnapshot? {
+        val snapshot = runCatching {
+            PluginJson.json.decodeFromString(HubSnapshot.serializer(), raw)
+        }.getOrNull()?.takeIf { it.schema == 1 } ?: return null
+        val entries = snapshot.plugins.mapNotNull { entry ->
+            if (entry.manifest.logo.isNotBlank() &&
+                !safeLogoPath(entry.id, entry.manifest.logo)
+            ) {
+                return@mapNotNull null
+            }
+            val logo = if (entry.manifest.logo.isBlank()) {
+                ""
+            } else {
+                sanitizeLogoSvg(entry.logo).orEmpty()
+            }
+            entry.copy(logo = logo)
+        }
+        return snapshot.copy(plugins = entries)
+    }
 
     internal fun parseIndex(raw: String): HubIndex? =
         runCatching { PluginJson.json.decodeFromString(HubIndex.serializer(), raw) }
@@ -197,12 +241,27 @@ class CachedPluginHubRepository(
                 PluginJson.json.decodeFromString(PluginManifest.serializer(), manifestText)
             }.getOrNull() ?: continue
             if (!HubSnapshotPolicy.isUsableEntry(item, manifest)) continue
+            if (manifest.logo.isNotBlank() &&
+                !HubSnapshotPolicy.safeLogoPath(item.id, manifest.logo)
+            ) {
+                continue
+            }
             val readme = if (item.readme.isNotBlank()) {
                 fetcher.get(BASE_URL + item.readme).orEmpty()
             } else {
                 ""
             }
-            entries += HubPluginEntry(id = item.id, manifest = manifest, readme = readme)
+            val logo = if (manifest.logo.isNotBlank()) {
+                HubSnapshotPolicy.sanitizeLogoSvg(fetcher.get(BASE_URL + manifest.logo)).orEmpty()
+            } else {
+                ""
+            }
+            entries += HubPluginEntry(
+                id = item.id,
+                manifest = manifest,
+                readme = readme,
+                logo = logo
+            )
         }
         if (entries.isEmpty()) {
             return HubSyncOutcome.Failure("Plugin Hub returned no usable plugins.")
@@ -239,16 +298,23 @@ class CachedPluginHubRepository(
         return HubBundleOutcome.Failure(error)
     }
 
-    override suspend fun resolve(module: String, bundleHash: String): PluginManifest? {
-        val current = localSnapshot()
-        return current.plugins.map { it.manifest }.firstOrNull { manifest ->
+    override suspend fun resolve(module: String, bundleHash: String): PluginManifest? =
+        matchingEntry(module, bundleHash)?.manifest
+
+    override suspend fun resolveLogo(module: String, bundleHash: String): String {
+        val entry = matchingEntry(module, bundleHash) ?: return ""
+        return HubSnapshotPolicy.sanitizeLogoSvg(entry.logo).orEmpty()
+    }
+
+    private fun matchingEntry(module: String, bundleHash: String): HubPluginEntry? =
+        localSnapshot().plugins.firstOrNull { entry ->
+            val manifest = entry.manifest
             manifest.module == module &&
                 manifest.hubReviewed &&
                 manifest.source == "hub" &&
                 manifest.hash.equals(bundleHash, ignoreCase = true) &&
                 PluginManifestRepository.validManifest(manifest)
         }
-    }
 
     companion object {
         const val SNAPSHOT_ASSET = "hub_snapshot.json"

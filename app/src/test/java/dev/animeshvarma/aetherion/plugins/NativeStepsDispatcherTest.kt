@@ -79,4 +79,37 @@ class NativeStepsDispatcherTest {
         assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
         assertEquals(emptyList<String>(), steps.actions)
     }
+
+    @Test
+    fun warmupLogReceivesNativePreparationWhilePluginLogActionsUseHostLog() = runBlocking {
+        val steps = RecordingSteps()
+        val pluginLogs = mutableListOf<String>()
+        val warmupLogs = mutableListOf<String>()
+        val response = dispatcher(steps).handle(
+            parseRequest(),
+            permissions = PluginPermissions(actions = listOf("notes.read")),
+            hostLog = { pluginLogs += it },
+            warmupLog = { warmupLogs += it }
+        )
+        assertEquals("SUCCESS", response.getValue("status").jsonPrimitive.content)
+        assertEquals(listOf("Prepared notes.parse"), warmupLogs)
+        assertEquals(emptyList<String>(), pluginLogs)
+
+        val logRequest = PluginActionRequest(
+            requestId = "req-log",
+            action = "misc.log_info",
+            actionType = "READ",
+            priority = "STANDARD",
+            payload = JsonObject(mapOf("message" to JsonPrimitive("Plugin says hello")))
+        )
+        val logResponse = dispatcher(steps).handle(
+            logRequest,
+            permissions = PluginPermissions(actions = listOf("notes.read")),
+            hostLog = { pluginLogs += it },
+            warmupLog = { warmupLogs += it }
+        )
+        assertEquals("SUCCESS", logResponse.getValue("status").jsonPrimitive.content)
+        assertEquals(listOf("Plugin says hello"), pluginLogs)
+        assertEquals(listOf("Prepared notes.parse"), warmupLogs)
+    }
 }

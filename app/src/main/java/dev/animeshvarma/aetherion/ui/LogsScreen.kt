@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Card
@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.animeshvarma.aetherion.plugins.PluginLogDisplayItem
+import dev.animeshvarma.aetherion.plugins.PluginLogDisplayPolicy
 import dev.animeshvarma.aetherion.plugins.PluginLogLine
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,6 +56,13 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
+    val displayItems = remember(logs) {
+        PluginLogDisplayPolicy.group(
+            items = logs.reversed(),
+            isWarmup = { it.isWarmup },
+            keyOf = { it.id.toString() }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -105,11 +114,27 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(
-                    items = logs.reversed(),
-                    key = { index, entry -> "${entry.timestamp}_${entry.id}_$index" }
-                ) { _, entry ->
-                    PluginLogItem(entry = entry, timeFormat = timeFormat)
+                items(
+                    items = displayItems,
+                    key = { item -> item.key }
+                ) { item ->
+                    when (item) {
+                        is PluginLogDisplayItem.Single ->
+                            PluginLogItem(entry = item.value, timeFormat = timeFormat)
+                        is PluginLogDisplayItem.WarmupGroup ->
+                            AetherionWarmupGroup(
+                                groupKey = item.key,
+                                count = item.values.size
+                            ) {
+                                item.values.forEach { entry ->
+                                    WarmupLogText(
+                                        timestamp = timeFormat.format(Date(entry.timestamp)),
+                                        plugin = entry.plugin,
+                                        message = entry.message
+                                    )
+                                }
+                            }
+                    }
                 }
             }
         }

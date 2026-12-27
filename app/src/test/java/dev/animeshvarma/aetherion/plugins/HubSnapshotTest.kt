@@ -27,6 +27,32 @@ class HubSnapshotTest {
         assertTrue("media.read" in euterpe.manifest.permissions.actions)
         assertEquals(300, euterpe.manifest.backgroundSyncSeconds)
         assertEquals(0, snapshot.plugins.first { it.id == "set_note" }.manifest.backgroundSyncSeconds)
+        assertEquals("plugins/euterpe/logo.svg", euterpe.manifest.logo)
+        assertTrue("Euterpe logo SVG cached", euterpe.logo.contains("<svg"))
+        assertTrue(euterpe.logo.contains("<path"))
+        assertTrue(euterpe.logo.contains("#2f7d5a"))
+        snapshot.plugins.filter { it.id != "euterpe" }.forEach { entry ->
+            assertEquals("", entry.manifest.logo)
+            assertEquals("", entry.logo)
+        }
+    }
+
+    @Test
+    fun parseSnapshotDropsUnsafeLogoPathsAndStripsUnsafeLogoMarkup() {
+        val badPath = """
+            {"schema":1,"updated":"2026-12-27","plugins":[
+              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"0.0.1","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/../euterpe/logo.svg"},"readme":"x","logo":""}
+            ]}
+        """.trimIndent()
+        assertEquals(0, HubSnapshotPolicy.parseSnapshot(badPath)!!.plugins.size)
+
+        val badMarkup = """
+            {"schema":1,"updated":"2026-12-27","plugins":[
+              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"0.0.1","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/euterpe/logo.svg"},"readme":"x","logo":"<svg><script>alert(1)</script></svg>"}
+            ]}
+        """.trimIndent()
+        val cleaned = HubSnapshotPolicy.parseSnapshot(badMarkup)!!.plugins.single()
+        assertEquals("", cleaned.logo)
     }
 
     @Test
@@ -67,5 +93,8 @@ class HubSnapshotTest {
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(hubReviewed = false)))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(version = "0.0.3")))
         assertFalse(HubSnapshotPolicy.isUsableEntry(entry, manifest.copy(module = "custom.other")))
+        val withLogo = manifest.copy(logo = "plugins/euterpe/logo.svg")
+        assertTrue(HubSnapshotPolicy.isUsableEntry(entry, withLogo))
+        assertFalse(HubSnapshotPolicy.isUsableEntry(entry, withLogo.copy(logo = "plugins/other/logo.svg")))
     }
 }

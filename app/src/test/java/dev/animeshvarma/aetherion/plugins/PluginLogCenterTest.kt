@@ -28,6 +28,10 @@ class PluginLogCenterTest {
         assertEquals(3, center.logs.value.size)
         assertEquals("Set Note", center.logs.value.last().plugin)
 
+        center.append("Euterpe", "Composer ready.", isWarmup = true)
+        assertEquals(4, center.logs.value.size)
+        assertTrue(center.logs.value.last().isWarmup)
+
         center.clear()
         assertTrue(center.logs.value.isEmpty())
     }

@@ -60,6 +60,7 @@ class PluginActionDispatcher(
         permissions: PluginPermissions,
         approval: PluginRunApproval? = null,
         hostLog: (String) -> Unit = {},
+        warmupLog: (String) -> Unit = hostLog,
         pluginId: String? = null
     ): JsonObject {
         val action = request.action
@@ -84,11 +85,11 @@ class PluginActionDispatcher(
         }
 
         if (action in PROFILE_READ_ACTIONS) {
-            prepareNative(action, permissions, hostLog)
+            prepareNative(action, permissions, warmupLog)
             return handleProfileAction(request)
         }
         if (action == ACTION_NOTES_FIND_MUSIC) {
-            prepareNative(action, permissions, hostLog)
+            prepareNative(action, permissions, warmupLog)
             return handleFindMusic(request)
         }
         if (action == ACTION_NET_GET_JSON) {
@@ -135,7 +136,7 @@ class PluginActionDispatcher(
         ) {
             return PluginJson.failedResponse(request.requestId, NotesErrorMapper.notSupported().message)
         }
-        prepareNative(action, permissions, hostLog)
+        prepareNative(action, permissions, warmupLog)
 
         val result = handler.handle(
             NotesActionRequest(

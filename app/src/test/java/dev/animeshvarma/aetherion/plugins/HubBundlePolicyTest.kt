@@ -1,6 +1,7 @@
 package dev.animeshvarma.aetherion.plugins
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -46,6 +47,22 @@ class HubBundlePolicyTest {
         assertNull(HubSnapshotPolicy.bundlePath("euterpe/../../x"))
         assertNull(HubSnapshotPolicy.bundlePath("euterpe.py"))
         assertTrue(HubSnapshotPolicy.safePluginFolder("profile_viewer"))
+    }
+
+    @Test
+    fun logoPathsAreRestrictedToTheMatchingPluginFolderAndSafeSvgSubset() {
+        assertTrue(HubSnapshotPolicy.safeLogoPath("euterpe", "plugins/euterpe/logo.svg"))
+        assertFalse(HubSnapshotPolicy.safeLogoPath("euterpe", "plugins/set_note/logo.svg"))
+        assertFalse(HubSnapshotPolicy.safeLogoPath("euterpe", "plugins/euterpe/../logo.svg"))
+        assertFalse(HubSnapshotPolicy.safeLogoPath("euterpe", "plugins/euterpe/logo.png"))
+        assertFalse(HubSnapshotPolicy.safeLogoPath("euterpe", "https://example.com/logo.svg"))
+        val safe = "<svg viewBox=\"0 0 64 64\"><path d=\"M0 0 L1 1\" fill=\"none\" stroke=\"#2f7d5a\"/></svg>"
+        assertEquals(safe, HubSnapshotPolicy.sanitizeLogoSvg(safe))
+        assertNull(HubSnapshotPolicy.sanitizeLogoSvg(""))
+        assertNull(HubSnapshotPolicy.sanitizeLogoSvg("<svg><script>alert(1)</script></svg>"))
+        assertNull(HubSnapshotPolicy.sanitizeLogoSvg("<svg><image href=\"x\"/></svg>"))
+        assertNull(HubSnapshotPolicy.sanitizeLogoSvg("<svg><foreignObject/></svg>"))
+        assertNull(HubSnapshotPolicy.sanitizeLogoSvg("<div></div>"))
     }
 
     @Test
