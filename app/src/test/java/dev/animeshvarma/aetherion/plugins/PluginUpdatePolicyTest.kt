@@ -101,7 +101,7 @@ class PluginUpdatePolicyTest {
 
     @Test
     fun legacyWave1HubBundleHashIsRecognizedAgainstWave2Manifest() {
-        val oldHash = "648af1f55b87a05c586b9f1eb9c2e947e8e7b0997130973cff3ba2a2604367c40"
+        val oldHash = "648af1f5b87a05c586b9f1eb9c2e947e8e7b0997130973cff3ba2a2604367c40"
         val newManifest = manifest(hash = "087846f55ec7f7c6b007c0b9f6679b68f3389c803347424fd2ed9a4f01b85261")
         assertTrue(
             PluginHubInstallProvenance.matches(
