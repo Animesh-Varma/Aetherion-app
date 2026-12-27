@@ -142,4 +142,21 @@ class PluginConsentPolicyTest {
             )
         )
     }
+
+
+    @Test
+    fun finalInstallStepIsImmediateForHubAndLocalInstalls() {
+        assertTrue(PluginConsentFlowPolicy.isFinalStep(PluginConsentFlowPolicy.LAST_STEP))
+        assertTrue(PluginConsentFlowPolicy.confirmEnabled(
+            PluginConsentAction.HUB_INSTALL, PluginConsentFlowPolicy.LAST_STEP
+        ))
+        assertTrue(PluginConsentFlowPolicy.confirmEnabled(
+            PluginConsentAction.INSTALL, PluginConsentFlowPolicy.LAST_STEP
+        ))
+        assertFalse(PluginConsentFlowPolicy.confirmEnabled(PluginConsentAction.HUB_INSTALL, 0))
+        assertFalse(PluginConsentFlowPolicy.confirmEnabled(PluginConsentAction.HUB_INSTALL, 1))
+        assertFalse(PluginConsentFlowPolicy.isFinalStep(0))
+        org.junit.Assert.assertEquals("Install", PluginConsentFlowPolicy.confirmLabel(PluginConsentAction.HUB_INSTALL))
+        org.junit.Assert.assertEquals("Install", PluginConsentFlowPolicy.confirmLabel(PluginConsentAction.INSTALL))
+    }
 }

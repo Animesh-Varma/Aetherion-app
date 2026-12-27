@@ -97,7 +97,8 @@ data class PluginDescriptor(
     val confirmTitle: String = "",
     val confirmMessage: String = "",
     val permissions: PluginPermissions = PluginPermissions(),
-    val backgroundSyncSeconds: Int = 0
+    val backgroundSyncSeconds: Int = 0,
+    val compatibilityIssue: String? = null
 ) {
     val isCustom: Boolean get() = module.startsWith("custom.")
     val isIncluded: Boolean get() = source == "included"

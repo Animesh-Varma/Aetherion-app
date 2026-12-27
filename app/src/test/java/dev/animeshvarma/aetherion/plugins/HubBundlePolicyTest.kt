@@ -31,7 +31,9 @@ class HubBundlePolicyTest {
     fun bundleValidationRequiresHubCustomManifestSizeAndExactHash() {
         val (good, bytes) = manifest()
         assertNull(HubSnapshotPolicy.validateBundle(good, bytes))
-        assertNotNull(HubSnapshotPolicy.validateBundle(good.copy(hash = "0".repeat(64)), bytes))
+        val mismatch = HubSnapshotPolicy.validateBundle(good.copy(hash = "0".repeat(64)), bytes)
+        assertNotNull(mismatch)
+        assertTrue(mismatch!!.contains("Sync the Hub"))
         assertNotNull(HubSnapshotPolicy.validateBundle(good.copy(source = "included"), bytes))
         assertNotNull(HubSnapshotPolicy.validateBundle(good.copy(hubReviewed = false), bytes))
         assertNotNull(HubSnapshotPolicy.validateBundle(good.copy(module = "plugins.hub_tool"), bytes))

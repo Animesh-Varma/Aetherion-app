@@ -53,3 +53,21 @@ object PluginConsentPolicy {
         return !hasStoredConsent
     }
 }
+
+/** Pure consent-flow rules: three review pages, then an immediate explicit confirmation. */
+object PluginConsentFlowPolicy {
+    const val LAST_STEP = 2
+
+    fun isFinalStep(step: Int): Boolean = step == LAST_STEP
+
+    fun confirmEnabled(action: PluginConsentAction, step: Int): Boolean =
+        step == LAST_STEP
+
+    fun confirmLabel(action: PluginConsentAction): String = when (action) {
+        PluginConsentAction.INSTALL -> "Install"
+        PluginConsentAction.ENABLE -> "Enable"
+        PluginConsentAction.OPEN -> "Continue"
+        PluginConsentAction.HUB_INSTALL -> "Install"
+        PluginConsentAction.BACKGROUND -> "Allow"
+    }
+}

@@ -76,6 +76,7 @@ import androidx.compose.material3.Checkbox
 import dev.animeshvarma.aetherion.plugins.HubPluginEntry
 import dev.animeshvarma.aetherion.plugins.PendingPluginConsent
 import dev.animeshvarma.aetherion.plugins.PluginConsentAction
+import dev.animeshvarma.aetherion.plugins.PluginConsentFlowPolicy
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginPermissions
 import dev.animeshvarma.aetherion.plugins.PluginTagPolicy
@@ -542,6 +543,22 @@ private fun PluginInstalledCard(
                 ),
                 maxTags = 5
             )
+            plugin.compatibilityIssue?.let { issue ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "plugin-compatibility:${plugin.id}" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        text = issue,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
             if (updateInfo != null) {
                 Surface(
                     modifier = Modifier
@@ -715,29 +732,8 @@ private fun PluginConsentDialog(
         return
     }
 
-    val holdSeconds = if (pending.action == PluginConsentAction.HUB_INSTALL) {
-        pending.holdSeconds.coerceAtLeast(0)
-    } else {
-        0
-    }
-    val lastStep = 2
+    val lastStep = PluginConsentFlowPolicy.LAST_STEP
     var step by remember(pending) { mutableIntStateOf(0) }
-    var secondsLeft by remember(pending, step) {
-        mutableIntStateOf(
-            if (step == lastStep && pending.action == PluginConsentAction.HUB_INSTALL) holdSeconds else 0
-        )
-    }
-    LaunchedEffect(pending, step) {
-        if (step == lastStep && pending.action == PluginConsentAction.HUB_INSTALL) {
-            secondsLeft = holdSeconds
-            while (secondsLeft > 0) {
-                delay(1000L)
-                secondsLeft -= 1
-            }
-        } else {
-            secondsLeft = 0
-        }
-    }
     val actionTitle = when (pending.action) {
         PluginConsentAction.INSTALL -> "Install ${plugin.title}?"
         PluginConsentAction.ENABLE -> "Enable ${plugin.title}?"
@@ -848,7 +844,7 @@ private fun PluginConsentDialog(
                             }
                         }
                         Text(
-                            text = "Tap Next to review the final warning and confirm.",
+                            text = "Tap Next to review the final confirmation.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -903,17 +899,6 @@ private fun PluginConsentDialog(
                                 )
                             }
                         }
-                        if (holdSeconds > 0) {
-                            Text(
-                                text = if (secondsLeft > 0) {
-                                    "Read this warning. Install will be available in ${secondsLeft}s."
-                                } else {
-                                    "You have had time to read this warning. You can install now."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
                     }
                 }
             }
@@ -926,18 +911,9 @@ private fun PluginConsentDialog(
             } else {
                 TextButton(
                     onClick = { onConfirm(dontShowAgain, allowBackgroundAuto) },
-                    enabled = if (pending.action == PluginConsentAction.HUB_INSTALL) secondsLeft <= 0 else true
+                    enabled = PluginConsentFlowPolicy.confirmEnabled(pending.action, step)
                 ) {
-                    Text(
-                        when (pending.action) {
-                            PluginConsentAction.INSTALL -> "Install"
-                            PluginConsentAction.ENABLE -> "Enable"
-                            PluginConsentAction.OPEN -> "Continue"
-                            PluginConsentAction.HUB_INSTALL ->
-                                if (secondsLeft > 0) "Install (${secondsLeft}s)" else "Install"
-                            PluginConsentAction.BACKGROUND -> "Allow"
-                        }
-                    )
+                    Text(PluginConsentFlowPolicy.confirmLabel(pending.action))
                 }
             }
         },

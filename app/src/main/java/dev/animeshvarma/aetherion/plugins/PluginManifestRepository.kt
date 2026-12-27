@@ -34,7 +34,7 @@ class PluginManifestRepository(
             if (item.module.startsWith("custom.")) handledCustomModules += item.module
             if (item.module.startsWith("custom.")) {
                 val hash = pluginFiles.customFileHash(item.module) ?: continue
-                val hubManifest = runCatching {
+                val hubManifestCandidate = runCatching {
                     hubRegistry.resolve(item.module, hash)
                 }.getOrNull()?.takeIf { manifest ->
                     isAuthoritativeHubManifest(
@@ -43,6 +43,23 @@ class PluginManifestRepository(
                         bundleHash = hash,
                         reservedIds = reservedIds
                     ) && manifest.id !in usedIds
+                }
+                // A matching hash alone is not enough to label a file Hub-installed: the saved
+                // Hub provenance must also match. Locally added files stay unofficial even when
+                // their bytes are identical to a Hub bundle.
+                val hubProvenance = hubManifestCandidate?.let { manifest ->
+                    store.hubInstalledVersionHash(manifest.id)
+                        ?: store.consentedVersionHash(manifest.id)
+                }
+                val hubManifest = hubManifestCandidate?.takeIf { manifest ->
+                    PluginHubInstallProvenance.matches(
+                        module = item.module,
+                        bundleHash = hash,
+                        manifest = manifest,
+                        storedVersionHash = hubProvenance,
+                        reservedIds = reservedIds,
+                        usedIds = usedIds
+                    )
                 }
                 if (hubManifest != null) {
                     usedIds += hubManifest.id
@@ -106,23 +123,53 @@ class PluginManifestRepository(
         for (module in pluginFiles.listCustomSourceModules()) {
             if (module in handledCustomModules) continue
             val hash = pluginFiles.customFileHash(module) ?: continue
-            val entry = runCatching { hubRegistry.resolveLatest(module) }.getOrNull() ?: continue
-            val manifest = entry.manifest
-            val stored = store.hubInstalledVersionHash(manifest.id)
-                ?: store.consentedVersionHash(manifest.id)
-            if (!PluginHubInstallProvenance.matches(
+            val entry = runCatching { hubRegistry.resolveLatest(module) }.getOrNull()
+            val manifest = entry?.manifest
+            val stored = manifest?.let { latest ->
+                store.hubInstalledVersionHash(latest.id)
+                    ?: store.consentedVersionHash(latest.id)
+            }
+            if (entry != null && manifest != null && stored != null && PluginHubInstallProvenance.matches(
                     module = module,
                     bundleHash = hash,
                     manifest = manifest,
                     storedVersionHash = stored,
                     reservedIds = reservedIds,
                     usedIds = usedIds
-                ) || stored == null
+                )
             ) {
+                usedIds += manifest.id
+                result += outdatedHubDescriptor(
+                    entry = entry,
+                    manifest = manifest,
+                    provenance = stored,
+                    installedHash = hash,
+                    compatibilityIssue = PluginCompatibilityPolicy.STALE_HUB_CARD
+                )
                 continue
             }
-            usedIds += manifest.id
-            result += outdatedHubDescriptor(entry, manifest, stored, hash)
+            // A custom .py source skipped by strict sandbox discovery must not disappear
+            // silently: surface it as an incompatible unofficial/local entry so the user can
+            // remove it or reinstall the Hub version. Never label it Hub-reviewed without a
+            // matching saved provenance hash.
+            val moduleId = module
+            if (!usedIds.add(moduleId)) continue
+            result += unofficialDescriptor(
+                staged = StagedPluginImport(
+                    moduleName = moduleId,
+                    stem = pluginFiles.customStem(moduleId),
+                    extension = "file",
+                    tempFile = java.io.File("/dev/null"),
+                    hash = hash
+                ),
+                permissions = PluginPermissions()
+            ).copy(
+                compatibilityIssue = if (entry != null) {
+                    PluginCompatibilityPolicy.UNMATCHED_HUB_CARD
+                } else {
+                    PluginCompatibilityPolicy.INVALID_LOCAL_CARD
+                }
+            )
         }
         return result
     }
@@ -131,7 +178,8 @@ class PluginManifestRepository(
         entry: HubPluginEntry,
         manifest: PluginManifest,
         provenance: Pair<String, String>,
-        installedHash: String
+        installedHash: String,
+        compatibilityIssue: String? = null
     ): PluginDescriptor {
         val granted = store.grantedPermissions(manifest.id) ?: manifest.permissions
         val syncSeconds = store.grantedBackgroundSyncSeconds(manifest.id)
@@ -144,7 +192,8 @@ class PluginManifestRepository(
             version = provenance.first,
             hash = installedHash,
             permissions = granted,
-            backgroundSyncSeconds = syncSeconds.coerceAtLeast(0)
+            backgroundSyncSeconds = syncSeconds.coerceAtLeast(0),
+            compatibilityIssue = compatibilityIssue
         )
     }
 

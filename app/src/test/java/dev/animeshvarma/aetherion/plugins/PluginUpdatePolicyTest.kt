@@ -165,6 +165,42 @@ class PluginUpdatePolicyTest {
         )
     }
 
+
+    @Test
+    fun currentHubInstallRequiresMatchingStoredProvenanceLikeLocalAddsDoNotHave() {
+        val current = manifest(hash = "current-hash")
+        assertTrue(
+            PluginHubInstallProvenance.matches(
+                module = "custom.euterpe",
+                bundleHash = "current-hash",
+                manifest = current,
+                storedVersionHash = "0.0.1" to "current-hash",
+                reservedIds = emptySet(),
+                usedIds = emptySet()
+            )
+        )
+        assertFalse(
+            PluginHubInstallProvenance.matches(
+                module = "custom.euterpe",
+                bundleHash = "current-hash",
+                manifest = current,
+                storedVersionHash = null,
+                reservedIds = emptySet(),
+                usedIds = emptySet()
+            )
+        )
+        assertFalse(
+            PluginHubInstallProvenance.matches(
+                module = "custom.euterpe",
+                bundleHash = "current-hash",
+                manifest = current,
+                storedVersionHash = "0.0.1" to "different-hash",
+                reservedIds = emptySet(),
+                usedIds = emptySet()
+            )
+        )
+    }
+
     private fun PluginUpdateInfo.available(): Boolean =
         versionChanged || hashChanged
 }

@@ -64,8 +64,6 @@ data class GifPickerUiState(
     val error: String? = null
 )
 
-private const val HUB_INSTALL_HOLD_SECONDS = 10
-
 enum class PluginConsentAction { OPEN, ENABLE, INSTALL, HUB_INSTALL, BACKGROUND }
 
 data class PendingPluginConsent(
@@ -74,7 +72,6 @@ data class PendingPluginConsent(
     val permissionsExpanded: Boolean = false,
     val openAfterConfirm: Boolean = false,
     val backgroundSyncChanged: Boolean = false,
-    val holdSeconds: Int = 0,
     val hubEntry: HubPluginEntry? = null
 )
 
@@ -487,10 +484,17 @@ class PluginsViewModel @Inject constructor(
                     val initial = PluginJson.optionsPayload(schema, persisted, emptyMap()).toMap()
                     PluginLoadOutcome.Loaded(schema, persisted, initial)
                 }.getOrElse { throwable ->
+                    val updateInfo = PluginUpdatePolicy.updateInfo(
+                        installed = descriptor,
+                        hubEntry = _state.value.hubPlugins.firstOrNull { it.id == descriptor.id }
+                    )
                     PluginLoadOutcome.Failed(
-                        PluginLogSanitizer.sanitize(
-                            throwable.message ?: "Unable to load plugin."
-                        ).ifBlank { "Unable to load plugin." }
+                        PluginCompatibilityPolicy.userMessage(
+                            raw = throwable.message,
+                            descriptor = descriptor,
+                            updateAvailable = updateInfo != null,
+                            fallback = "Unable to load plugin."
+                        )
                     )
                 }
             }
@@ -771,7 +775,7 @@ class PluginsViewModel @Inject constructor(
             return
         }
         val descriptor = manifestRepository.hubDescriptor(manifest, entry.logo)
-        // Brand-new installs and explicit Update actions always show the countdown/consent flow;
+        // Brand-new installs and explicit Update actions always show the multi-page consent flow;
         // the per-plugin opt-out only applies to background/ordinary Hub update checks.
         if (installed == null || forceConsent || consentRequired(descriptor)) {
             synchronized(lock) {
@@ -783,7 +787,6 @@ class PluginsViewModel @Inject constructor(
                         action = PluginConsentAction.HUB_INSTALL,
                         permissionsExpanded = if (installed == null) false else consentExpanded(descriptor),
                         backgroundSyncChanged = if (installed == null) false else backgroundSyncChanged(descriptor),
-                        holdSeconds = HUB_INSTALL_HOLD_SECONDS,
                         hubEntry = entry
                     )
                 )
@@ -838,7 +841,10 @@ class PluginsViewModel @Inject constructor(
                     pluginFiles.cancelStaged(staged)
                     return@withContext Result.failure(
                         IllegalStateException(
-                            inspected.error ?: "Plugin failed sandbox validation."
+                            PluginCompatibilityPolicy.installFailureMessage(
+                                raw = inspected.error,
+                                fallback = "Plugin failed sandbox validation."
+                            )
                         )
                     )
                 }
@@ -1034,6 +1040,17 @@ class PluginsViewModel @Inject constructor(
                     }
                     secretStore.removeAll(descriptor.id)
                     store.clearPluginState(descriptor.id, descriptor.module)
+                    // Local imports are always unofficial: drop conflicting Hub provenance for
+                    // the same module (old cache/consent/deleted flags) so the local file is
+                    // surfaced as unofficial instead of being hidden or mislabeled as Hub.
+                    val matchingHub = hubRepository.localSnapshot().plugins
+                        .firstOrNull { it.manifest.module == descriptor.module }
+                        ?.manifest
+                    if (matchingHub != null) {
+                        secretStore.removeAll(matchingHub.id)
+                        store.clearPluginState(matchingHub.id, matchingHub.module)
+                        store.setDeleted(matchingHub.id, false)
+                    }
                     store.setDeleted(descriptor.id, false)
                     recordConsent(descriptor, dontShowAgainForHub = false, allowBackgroundAuto = false)
                     setEnabled(descriptor, true)
@@ -1499,9 +1516,16 @@ class PluginsViewModel @Inject constructor(
                     )
                 }
             }.onFailure { throwable ->
-                val message = PluginLogSanitizer.sanitize(
-                    throwable.message ?: throwable.javaClass.simpleName
-                ).ifBlank { "Plugin execution failed." }
+                val updateInfo = PluginUpdatePolicy.updateInfo(
+                    installed = descriptor,
+                    hubEntry = _state.value.hubPlugins.firstOrNull { it.id == descriptor.id }
+                )
+                val message = PluginCompatibilityPolicy.userMessage(
+                    raw = throwable.message ?: throwable.javaClass.simpleName,
+                    descriptor = descriptor,
+                    updateAvailable = updateInfo != null,
+                    fallback = "Plugin execution failed."
+                )
                 appendLog("Plugin runtime error: $message", pluginLabel)
                 synchronized(lock) {
                     _state.value = _state.value.copy(

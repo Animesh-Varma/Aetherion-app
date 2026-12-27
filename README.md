@@ -59,7 +59,8 @@ offline. Signed release builds read the keystore configuration from environment 
     before loading a plugin.
   - **Reviewed in Hub** means listed in the Aetherion Hub and reviewed by Aetherion maintainers;
     it is not a security audit. **Add plugin** imports local `.py` files as Unofficial after a
-    warning and consent.
+    warning and consent, even when the file matches a Hub bundle; local imports are not updated
+    through the Hub.
   - Declared scopes are enforced by the host (actions, exact HTTPS hosts, storage, encrypted
     secrets, background work, `no_step`). Notes writes require per-run approval.
 - **Plugin logs**: plugin activity appears in the Logs tab and plugin Activity panel with

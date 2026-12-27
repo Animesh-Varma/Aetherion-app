@@ -21,6 +21,14 @@ data class HubSnapshot(
     val plugins: List<HubPluginEntry> = emptyList()
 )
 
+/** Versioned wrapper tying the metadata cache to the bundled snapshot it was built against. */
+@Serializable
+internal data class HubCacheEnvelope(
+    val cacheVersion: Int,
+    val bundledSnapshotSha256: String,
+    val snapshot: HubSnapshot
+)
+
 @Serializable
 internal data class HubIndexEntry(
     val id: String = "",
@@ -131,7 +139,7 @@ object HubSnapshotPolicy {
         }
         val hash = sha256(bytes)
         if (!hash.equals(manifest.hash, ignoreCase = true)) {
-            return "Downloaded plugin did not match its Hub manifest hash."
+            return "Downloaded plugin did not match its Hub manifest hash. Sync the Hub and try again."
         }
         return null
     }
@@ -156,7 +164,12 @@ object HubSnapshotPolicy {
     fun parseSnapshot(raw: String): HubSnapshot? {
         val snapshot = runCatching {
             PluginJson.json.decodeFromString(HubSnapshot.serializer(), raw)
-        }.getOrNull()?.takeIf { it.schema == 1 } ?: return null
+        }.getOrNull() ?: return null
+        return sanitizeSnapshot(snapshot)
+    }
+
+    internal fun sanitizeSnapshot(snapshot: HubSnapshot): HubSnapshot? {
+        if (snapshot.schema != 1) return null
         val entries = snapshot.plugins.mapNotNull { entry ->
             if (entry.manifest.logo.isNotBlank() &&
                 !safeLogoPath(entry.id, entry.manifest.logo)
@@ -173,6 +186,26 @@ object HubSnapshotPolicy {
         return snapshot.copy(plugins = entries)
     }
 
+    /** Reject cached snapshots with invalid, duplicate or non-Hub entries. */
+    internal fun isSafeCachedSnapshot(snapshot: HubSnapshot): Boolean {
+        if (snapshot.schema != 1 || snapshot.plugins.isEmpty()) return false
+        val seen = mutableSetOf<String>()
+        val hashPattern = Regex("^[0-9a-fA-F]{64}$")
+        return snapshot.plugins.all { entry ->
+            val manifest = entry.manifest
+            if (!safePluginFolder(entry.id) || !seen.add(entry.id)) return@all false
+            if (!manifest.hash.matches(hashPattern)) return@all false
+            val index = HubIndexEntry(
+                id = entry.id,
+                version = manifest.version,
+                manifest = "",
+                readme = "",
+                hash = manifest.hash
+            )
+            isUsableEntry(index, manifest) && manifest.id == entry.id
+        }
+    }
+
     internal fun parseIndex(raw: String): HubIndex? =
         runCatching { PluginJson.json.decodeFromString(HubIndex.serializer(), raw) }
             .getOrNull()
@@ -186,47 +219,80 @@ object HubSnapshotPolicy {
     }
 }
 
+/** Versioned cache policy: old/unmarked caches fall back to the bundled snapshot. */
+internal object HubCachePolicy {
+    const val CACHE_VERSION = 2
+
+    fun encode(snapshot: HubSnapshot, bundledDigest: String): String =
+        PluginJson.json.encodeToString(
+            HubCacheEnvelope(
+                cacheVersion = CACHE_VERSION,
+                bundledSnapshotSha256 = bundledDigest,
+                snapshot = snapshot
+            )
+        )
+
+    fun decode(raw: String, bundledDigest: String): HubSnapshot? {
+        if (bundledDigest.isBlank()) return null
+        val envelope = runCatching {
+            PluginJson.json.decodeFromString(HubCacheEnvelope.serializer(), raw)
+        }.getOrNull() ?: return null
+        if (envelope.cacheVersion != CACHE_VERSION) return null
+        if (!envelope.bundledSnapshotSha256.equals(bundledDigest, ignoreCase = true)) return null
+        val cleaned = HubSnapshotPolicy.sanitizeSnapshot(envelope.snapshot) ?: return null
+        if (cleaned.plugins.size != envelope.snapshot.plugins.size) return null
+        if (!HubSnapshotPolicy.isSafeCachedSnapshot(cleaned)) return null
+        return cleaned
+    }
+}
+
 /**
  * Local-first Hub repository:
  * - metadata snapshot in APK assets shows Hub plugins without any download;
  * - synced metadata cache (manifest + README only, never .py bundles) is loaded next launch;
  * - sync() fetches plugins/index.json and per-plugin manifest/README from the public Hub.
  */
-class CachedPluginHubRepository(
-    private val context: Context,
+class CachedPluginHubRepository internal constructor(
+    private val bundledRaw: String?,
+    private val cacheFile: File,
     private val fetcher: HubTextFetcher
 ) : PluginHubRepository {
+    constructor(context: Context, fetcher: HubTextFetcher) : this(
+        bundledRaw = loadBundledRaw(context),
+        cacheFile = File(context.applicationContext.filesDir, CACHE_FILE),
+        fetcher = fetcher
+    )
+
     private val lock = Any()
-    private var snapshot: HubSnapshot = loadLocal()
-    @Volatile private var fromCache: Boolean = readCache() != null
+    private val bundledSnapshot: HubSnapshot =
+        bundledRaw?.let { HubSnapshotPolicy.parseSnapshot(it) } ?: HubSnapshot()
+    private val bundledDigest: String =
+        bundledRaw?.let { HubSnapshotPolicy.sha256(it.toByteArray(Charsets.UTF_8)) }.orEmpty()
+    private var snapshot: HubSnapshot
+    @Volatile private var fromCache: Boolean
+
+    init {
+        val cached = readCache()
+        snapshot = cached ?: bundledSnapshot
+        fromCache = cached != null
+    }
 
     override fun localSnapshot(): HubSnapshot = synchronized(lock) { snapshot }
 
     override fun isFromCache(): Boolean = fromCache
 
-    private fun loadBundled(): HubSnapshot {
-        return runCatching {
-            val raw = context.assets.open(SNAPSHOT_ASSET).bufferedReader().use { it.readText() }
-            HubSnapshotPolicy.parseSnapshot(raw) ?: HubSnapshot()
-        }.getOrDefault(HubSnapshot())
-    }
-
-    private fun readCache(): HubSnapshot? = runCatching {
-        val file = cacheFile()
-        if (!file.isFile) return null
-        HubSnapshotPolicy.parseSnapshot(file.readText())
-    }.getOrNull()?.takeIf { snapshot ->
-        // Ignore stale caches from earlier builds where the three plugins were bundled.
-        snapshot.plugins.isNotEmpty() && snapshot.plugins.all { entry ->
-            entry.manifest.source == "hub" &&
-                entry.manifest.hubReviewed &&
-                entry.manifest.module.startsWith(PluginFiles.CUSTOM_PREFIX)
+    private fun readCache(): HubSnapshot? {
+        if (!cacheFile.isFile) return null
+        val raw = runCatching { cacheFile.readText() }.getOrNull()
+        val parsed = raw?.let { HubCachePolicy.decode(it, bundledDigest) }
+        if (parsed == null) {
+            // Drop caches from older builds or with invalid/stale entries; never delete data
+            // silently without falling back to the bundled snapshot.
+            runCatching { cacheFile.delete() }
+            return null
         }
+        return parsed
     }
-
-    private fun loadLocal(): HubSnapshot = readCache() ?: loadBundled()
-
-    private fun cacheFile(): File = File(context.filesDir, CACHE_FILE)
 
     override suspend fun sync(): HubSyncOutcome {
         val indexText = fetcher.get(BASE_URL + "plugins/index.json")
@@ -271,12 +337,18 @@ class CachedPluginHubRepository(
         }
         val next = HubSnapshot(schema = 1, updated = index.updated, plugins = entries)
         runCatching {
-            val file = cacheFile()
-            val temp = File(file.parentFile, "${file.name}.tmp")
-            temp.writeText(PluginJson.json.encodeToString(next))
-            if (!temp.renameTo(file)) {
-                file.writeText(PluginJson.json.encodeToString(next))
-                temp.delete()
+            cacheFile.parentFile?.mkdirs()
+            val payload = HubCachePolicy.encode(next, bundledDigest)
+            val parent = cacheFile.parentFile
+            if (parent != null) {
+                val temp = File(parent, "${cacheFile.name}.tmp")
+                temp.writeText(payload)
+                if (!temp.renameTo(cacheFile)) {
+                    cacheFile.writeText(payload)
+                    temp.delete()
+                }
+            } else {
+                cacheFile.writeText(payload)
             }
         }
         synchronized(lock) {
@@ -285,7 +357,6 @@ class CachedPluginHubRepository(
         }
         return HubSyncOutcome.Success(next)
     }
-
 
     override suspend fun fetchBundle(manifest: PluginManifest): HubBundleOutcome {
         HubSnapshotPolicy.validateManifest(manifest)?.let { error ->
@@ -332,5 +403,10 @@ class CachedPluginHubRepository(
         const val SNAPSHOT_ASSET = "hub_snapshot.json"
         const val CACHE_FILE = "hub_cache.json"
         const val BASE_URL = "https://raw.githubusercontent.com/Animesh-Varma/Aetherion-hub/master/"
+
+        private fun loadBundledRaw(context: Context): String? = runCatching {
+            context.applicationContext.assets.open(SNAPSHOT_ASSET)
+                .bufferedReader().use { it.readText() }
+        }.getOrNull()
     }
 }
