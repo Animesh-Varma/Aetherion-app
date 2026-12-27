@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="72" height="72" alt="Aetherion logo">
+
 # Aetherion
 
 **A local-first Android host for Notes, profiles and Python plugins.**

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Aetherion logo">
+  <rect width="512" height="512" rx="112" fill="#E9E3D5"/>
+  <g transform="translate(256 256) scale(1.78) translate(-128 -126)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#171717" stroke-width="10">
+    <path d="M30 222 H226"/>
+    <path d="M38 222 V142 A24 24 0 0 1 86 142 V222"/>
+    <path d="M98 222 V132 A30 30 0 0 1 158 132 V222"/>
+    <path d="M170 222 V150 A24 24 0 0 1 218 150 V222"/>
+    <g transform="translate(114 69) scale(0.45) rotate(-45)" stroke-width="15">
+      <circle cx="0" cy="0" r="23"/>
+      <path d="M26 0 H122"/>
+      <path d="M78 0 V32"/>
+      <path d="M104 0 V25"/>
+    </g>
+  </g>
+</svg>
