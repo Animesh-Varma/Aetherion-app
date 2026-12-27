@@ -138,11 +138,13 @@ The v0.0.1 preview includes:
     is cleared; there are none in v0.0.1.
 - **Euterpe** (`euterpe` v0.0.1): the Last.fm Notes plugin named for the Greek Muse of music
   and lyric poetry. It first reads the device's currently playing media session through the host
-  (`media.read`) — event-driven via notification-listener media sessions, so the note updates
-  immediately when a track starts or changes without network polling or waiting for a Last.fm
-  scrobble. When notification-listener access is granted and the host confirms nothing is
-  playing (`media_access: true`, `playing: false`), Euterpe writes the **idle** Note instead of
-  showing a stale last-listened track. An optional **`lastfm_fallback`** setting (off by default)
+  (`media.read`) — event-driven via notification-listener active media sessions and
+  `MediaController.Callback` events (metadata, playback-state, session-destroyed) plus
+  notification posted/removed and listener connect/disconnect fallbacks, so the note updates
+  immediately when a track starts, changes automatically, or resumes without network polling or
+  waiting for a Last.fm scrobble. When notification-listener access is granted and the host
+  confirms nothing is playing (`media_access: true`, `playing: false`), Euterpe writes the
+  **idle** Note instead of showing a stale last-listened track. An optional **`lastfm_fallback`** setting (off by default)
   reads the public community Last.fm recent-tracks feed at `lfm.xiffy.nl` with only a username
   when local media access is unavailable (no API key/secret; official Last.fm API reads now
   require Pro). That community feed has no now-playing field and lists the latest **scrobbled**
@@ -156,12 +158,16 @@ The v0.0.1 preview includes:
   notes keep GIF + theme + text (Set Note per-note pickers remain ephemeral). Permissions are
   `media.read`, `notes.read`,
   `notes.create`, `lfm.xiffy.nl`, settings storage, `background_work: true`, `no_step: false` and
-  `background_sync_seconds: 300`. Local media changes trigger updates immediately and Euterpe
-  skips duplicate auto-sync Note writes until source/track/text/style/username changes. When
-  local playback stops a two-minute grace timer runs before switching to the idle note; during
-  that grace the fallback feed does not override local playback state, and after the idle check
-  fallback polling resumes while Euterpe ignores the stale recent local scrobble until a
-  different track appears. Background auto-sync is experimental and requires separate explicit
+  `background_sync_seconds: 300`. Local media events (playing metadata changes / automatic song
+  changes) trigger updates immediately and Euterpe skips duplicate auto-sync Note writes until
+  source/track/text/style/username changes. Pause, stop, null refreshes (including listener
+  disconnect/destroy or media-session loss) after local playback start the two-minute grace
+  timer once before switching to the idle note; resuming playback inside that window cancels
+  the timer and updates the playing note immediately. During the grace the fallback feed does
+  not override local playback state, and after the idle check fallback polling resumes while
+  Euterpe ignores the stale recent local scrobble until a different track appears. The two-minute
+  grace remains fixed (`MediaSyncPolicy.IDLE_GRACE_MS = 120000`) and the path is fully
+  event-driven with no polling. Background auto-sync is experimental and requires separate explicit
   opt-in consent. A foreground service with a low-importance notification keeps eligible
   background plugins alive when the app leaves the foreground. A plugin settings card opens
   Android notification-access settings needed for local now-playing detection; on Android 13+

@@ -25,10 +25,10 @@ class NowPlayingState @Inject constructor() {
     var lastPlayedAtMs: Long? = null
         private set
 
-    fun update(value: NowPlayingTrack?) {
+    fun update(value: NowPlayingTrack?, nowMs: Long = System.currentTimeMillis()) {
         val previous = _track.value
         if (previous?.playing == true && value?.playing != true) {
-            lastPlayedAtMs = System.currentTimeMillis()
+            lastPlayedAtMs = nowMs
         }
         if (previous != value) {
             _track.value = value

@@ -54,20 +54,25 @@ class PluginAutoSync @Inject constructor(
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             nowPlayingState.track.collect { track ->
-                if (track != null && track.playing) {
-                    mediaGeneration.incrementAndGet()
-                    mediaState = MediaSyncPolicy.onPlaying()
-                    idleJob?.cancel()
-                    idleJob = null
-                    runMediaTriggered(idleCheck = false)
-                } else {
-                    val next = MediaSyncPolicy.onNotPlaying(mediaState)
-                    if (next.idleScheduled && idleJob?.isActive != true) {
-                        mediaState = next
+                val (nextState, effect) = MediaSyncPolicy.onTrackEvent(
+                    state = mediaState,
+                    isPlaying = track?.playing == true,
+                    idleTimerActive = idleJob?.isActive == true
+                )
+                mediaState = nextState
+                when (effect) {
+                    MediaSyncEffect.RunPlayingNow -> {
+                        mediaGeneration.incrementAndGet()
+                        idleJob?.cancel()
+                        idleJob = null
+                        // Playing track / automatic song change updates immediately (no idle wait).
+                        runMediaTriggered(idleCheck = false)
+                    }
+                    is MediaSyncEffect.ScheduleIdle -> {
                         val startedAt = mediaGeneration.get()
                         // Give local playback 2 minutes to resume before switching the Note to idle.
                         idleJob = scope.launch {
-                            delay(IDLE_GRACE_MS)
+                            delay(effect.delayMs)
                             if (
                                 mediaGeneration.get() == startedAt &&
                                 nowPlayingState.track.value?.playing != true
@@ -78,9 +83,8 @@ class PluginAutoSync @Inject constructor(
                                 }
                             }
                         }
-                    } else {
-                        mediaState = next
                     }
+                    MediaSyncEffect.None -> Unit
                 }
             }
         }
@@ -228,6 +232,5 @@ class PluginAutoSync @Inject constructor(
     companion object {
         private const val DISCOVERY_CACHE_MS = 60_000L
         private const val FALLBACK_CHECK_MS = 15_000L
-        private const val IDLE_GRACE_MS = 120_000L
     }
 }
