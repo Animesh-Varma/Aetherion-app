@@ -999,14 +999,14 @@ private fun PermissionBullet(text: String) {
 
 @Composable
 internal fun PluginDeveloperContactButton(email: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.semantics {
-            contentDescription = "plugin-developer-email:$email"
-        }
-    ) {
-        Text("Developer contact: $email")
-    }
+    Text(
+        text = "Developer contact: $email",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Developer contact: $email" }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
