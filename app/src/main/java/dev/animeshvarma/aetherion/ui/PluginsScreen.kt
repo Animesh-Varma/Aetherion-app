@@ -74,6 +74,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.animeshvarma.aetherion.MainViewModel
 import androidx.compose.material3.Checkbox
+import dev.animeshvarma.aetherion.plugins.PluginDeveloperContact
 import dev.animeshvarma.aetherion.plugins.HubPluginEntry
 import dev.animeshvarma.aetherion.plugins.PendingPluginConsent
 import dev.animeshvarma.aetherion.plugins.PluginConsentAction
@@ -996,6 +997,18 @@ private fun PermissionBullet(text: String) {
     }
 }
 
+@Composable
+internal fun PluginDeveloperContactButton(email: String, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.semantics {
+            contentDescription = "plugin-developer-email:$email"
+        }
+    ) {
+        Text("Developer contact: $email")
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PluginHubTab(
@@ -1247,6 +1260,8 @@ private fun HubPluginDetailScreen(
     onRefresh: () -> Unit
 ) {
     val manifest = entry.manifest
+    val uriHandler = LocalUriHandler.current
+    val developerContact = PluginDeveloperContact.valid(manifest.developerEmail)
     val installed = state.plugins.firstOrNull { it.id == manifest.id }
     val bundledBuiltIn = manifest.module.startsWith("plugins.") ||
         (installed != null && installed.isIncluded)
@@ -1364,6 +1379,12 @@ private fun HubPluginDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
+                        if (developerContact != null) {
+                            PluginDeveloperContactButton(
+                                email = developerContact,
+                                onClick = { PluginDeveloperContact.mailto(developerContact)?.let(uriHandler::openUri) }
+                            )
+                        }
                         PluginTagChips(
                             tags = PluginTagPolicy.tags(
                                 permissions = manifest.permissions,
@@ -1431,6 +1452,7 @@ private fun HubPluginDetailScreen(
                                 description = manifest.description,
                                 version = manifest.version,
                                 publisher = manifest.publisher,
+                                developerEmail = manifest.developerEmail,
                                 source = "hub",
                                 hubReviewed = true,
                                 hash = manifest.hash,

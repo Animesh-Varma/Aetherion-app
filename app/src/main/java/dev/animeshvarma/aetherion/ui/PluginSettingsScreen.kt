@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -92,6 +93,7 @@ import dev.animeshvarma.aetherion.media.MusicAppOption
 import dev.animeshvarma.aetherion.notes.GifSelection
 import dev.animeshvarma.aetherion.notes.MusicPickerSelection
 import dev.animeshvarma.aetherion.notes.PlaceSelection
+import dev.animeshvarma.aetherion.plugins.PluginDeveloperContact
 import dev.animeshvarma.aetherion.plugins.PluginDescriptor
 import dev.animeshvarma.aetherion.plugins.PluginLogScrollPolicy
 import dev.animeshvarma.aetherion.plugins.PluginLogCenter
@@ -147,6 +149,8 @@ fun PluginSettingsScreen(
     onToggleBackgroundAuto: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val listState = rememberLazyListState()
+    val uriHandler = LocalUriHandler.current
+    val developerContact = PluginDeveloperContact.valid(plugin.developerEmail)
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
     var pendingApproval by remember(plugin.id) { mutableStateOf(false) }
 
@@ -395,6 +399,14 @@ fun PluginSettingsScreen(
                                 if (plugin.hubReviewed) {
                                     ReviewedTag(
                                         description = "plugin-overview-reviewed:${plugin.id}: Reviewed — ${PluginReviewPolicy.DESCRIPTION}"
+                                    )
+                                }
+                                if (developerContact != null) {
+                                    PluginDeveloperContactButton(
+                                        email = developerContact,
+                                        onClick = {
+                                            PluginDeveloperContact.mailto(developerContact)?.let(uriHandler::openUri)
+                                        }
                                     )
                                 }
                                 PluginTagChips(

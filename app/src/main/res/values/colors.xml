@@ -9,4 +9,8 @@
     <color name="white">#FFFFFFFF</color>
     <color name="ic_launcher_background">#FFE9E3D5</color>
     <color name="ic_launcher_ink">#FF171717</color>
+    <color name="splash_background_light">#FFFFFFFF</color>
+    <color name="splash_background_dark">#FF1C1B1F</color>
+    <color name="splash_ink_dark">#FFF5F5F5</color>
+    <color name="window_background">#FFFFFFFF</color>
 </resources>

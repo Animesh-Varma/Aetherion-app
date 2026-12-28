@@ -31,6 +31,7 @@ class BundledPluginManifestTest {
             assertTrue("reviewed manifest", entry.manifest.hubReviewed)
             assertEquals("custom.${entry.id}", entry.manifest.module)
             assertEquals("0.0.1", entry.manifest.version)
+            assertEquals("animesh_varma@protonmail.com", entry.manifest.developerEmail)
             assertTrue("README present", entry.readme.isNotBlank())
         }
         val raw = File("src/main/assets/hub_snapshot.json").readText()

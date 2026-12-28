@@ -234,6 +234,7 @@ class PluginManifestRepository(
         description = description,
         version = version,
         publisher = publisher,
+        developerEmail = developerEmail,
         source = source,
         hubReviewed = hubReviewed,
         logo = logo,

@@ -55,6 +55,7 @@ data class PluginManifest(
     val title: String = "",
     val version: String = "",
     val publisher: String = "",
+    @SerialName("developer_email") val developerEmail: String = "",
     val description: String = "",
     val logo: String = "",
     val source: String = "included",
@@ -67,6 +68,18 @@ data class PluginManifest(
     @SerialName("background_sync_seconds") val backgroundSyncSeconds: Int = 0,
     val permissions: PluginPermissions = PluginPermissions()
 )
+
+/** Optional developer contact email from a Hub manifest; only simple validated addresses are linked. */
+object PluginDeveloperContact {
+    private val EMAIL_PATTERN = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+
+    fun valid(email: String): String? {
+        val clean = email.trim()
+        return clean.takeIf { it.length <= 254 && EMAIL_PATTERN.matches(it) }
+    }
+
+    fun mailto(email: String): String? = valid(email)?.let { "mailto:$it" }
+}
 
 @Serializable
 data class PluginManifestFile(
@@ -88,6 +101,7 @@ data class PluginDescriptor(
     val description: String,
     val version: String,
     val publisher: String,
+    val developerEmail: String = "",
     val source: String,
     val hubReviewed: Boolean = false,
     val logo: String = "",
