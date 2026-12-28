@@ -75,6 +75,17 @@ fun LogsScreen(viewModel: LogsViewModel = hiltViewModel()) {
                 title = { Text("Plugin Logs (${logs.size})") },
                 actions = {
                     TextButton(onClick = {
+                        val history = viewModel.exportNoteHistory()
+                        if (history.isBlank() || history.trim() == "[]") {
+                            Toast.makeText(context, "No note history yet", Toast.LENGTH_SHORT).show()
+                        } else {
+                            clipboardManager.setText(AnnotatedString(history))
+                            Toast.makeText(context, "Copied note history", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Copy notes")
+                    }
+                    TextButton(onClick = {
                         val logText = logs.reversed().joinToString(separator = "\n\n") { entry ->
                             val time = timeFormat.format(Date(entry.timestamp))
                             "[${entry.plugin}] $time\n${entry.message}"

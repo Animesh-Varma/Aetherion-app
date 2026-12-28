@@ -26,7 +26,7 @@ Just want a look around first? Open the app and choose **Preview demo UI** to br
 
 ## What you can do
 
-**Your profile and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps.
+**Your profile and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent Note changes you can copy with **Copy notes** (last 100 writes; cleared with app data).
 
 **Notes, through plugins.** Aetherion supports Notes at the app level, and the Hub's Set Note plugin gives you a composer for them — multi-line text, styles or colours, music, a location, a GIF, an audience and comments. Euterpe can also update your Note automatically from what you're listening to. Notes are the only thing Aetherion writes — it doesn't send DMs, follow people, or post stories.
 

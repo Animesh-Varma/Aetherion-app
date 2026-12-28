@@ -106,10 +106,11 @@ data class NotesActionResult(
 
 class NotesActionHandler(
     private val client: NotesClient,
+    private val noteHistory: NoteHistoryStore? = null,
     private val usernameResolver: suspend (String) -> String? = { null }
 ) {
 
-    suspend fun handle(request: NotesActionRequest): NotesActionResult {
+    suspend fun handle(request: NotesActionRequest, actor: String? = null): NotesActionResult {
         val spec = NotesActionRegistry.specFor(request.action)
             ?: return NotesActionResult.failure(NotesErrorMapper.notSupported())
         if (spec.classification == NotesActionClassification.WRITE) {
@@ -126,7 +127,7 @@ class NotesActionHandler(
         return try {
             when (request.action) {
                 NotesActionRegistry.PARSE -> parse(request.payload)
-                NotesActionRegistry.CREATE -> create(request.payload)
+                NotesActionRegistry.CREATE -> create(request.payload, actor)
                 NotesActionRegistry.DELETE -> delete(request.payload)
                 else -> NotesActionResult.failure(NotesErrorMapper.notSupported())
             }
@@ -209,7 +210,7 @@ class NotesActionHandler(
         )
     }
 
-    private suspend fun create(payload: JsonObject): NotesActionResult {
+    private suspend fun create(payload: JsonObject, actor: String? = null): NotesActionResult {
         val spec = try {
             parseCreateSpec(payload)
         } catch (_: InvalidActionPayload) {
@@ -240,6 +241,19 @@ class NotesActionHandler(
                     putStringOrNull("author_id", note.authorId)
                     put("custom_theme", note.customTheme?.toJsonObject() ?: JsonNull)
                     put("success", true)
+                }
+                runCatching {
+                    noteHistory?.record(
+                        NoteHistoryEntry(
+                            action = NotesActionRegistry.CREATE,
+                            plugin = actor ?: "manual",
+                            newText = note.text?.takeIf { it.isNotEmpty() } ?: spec.text,
+                            noteStyle = note.noteStyle,
+                            audience = note.audience,
+                            hasMusic = note.noteResponseInfo?.musicNoteResponseInfo != null,
+                            hasGif = note.noteResponseInfo?.gifNoteResponseInfo != null
+                        )
+                    )
                 }
                 NotesActionResult.success(buildJsonObject { put("note", noteJson) })
             }

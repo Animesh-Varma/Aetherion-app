@@ -3,6 +3,7 @@ package dev.animeshvarma.aetherion.media
 import android.app.Notification
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -13,6 +14,7 @@ import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import dagger.hilt.android.AndroidEntryPoint
+import dev.animeshvarma.aetherion.plugins.MediaAudibilityPolicy
 import javax.inject.Inject
 
 /**
@@ -189,11 +191,13 @@ class AetherionMediaListenerService : NotificationListenerService() {
     }
 
     private fun readActivePlaying(controllers: List<MediaController>): NowPlayingTrack? {
+        val musicActive = runCatching {
+            getSystemService(AudioManager::class.java)?.isMusicActive == true
+        }.getOrDefault(false)
+        if (!musicActive) return null
         for (controller in controllers) {
             val playbackState = controller.playbackState?.state
-            if (playbackState != PlaybackState.STATE_PLAYING &&
-                playbackState != PlaybackState.STATE_BUFFERING
-            ) {
+            if (!MediaAudibilityPolicy.isAudiblePlaying(playbackState, musicActive)) {
                 continue
             }
             val metadata = controller.metadata ?: continue

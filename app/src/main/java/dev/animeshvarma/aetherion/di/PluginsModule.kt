@@ -20,6 +20,7 @@ import dev.animeshvarma.aetherion.network.NativeSteps
 import dev.animeshvarma.aetherion.network.PreWriteActivity
 import dev.animeshvarma.aetherion.notes.InstagramNotesPickerTransport
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
+import dev.animeshvarma.aetherion.notes.NoteHistoryStore
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.media.NowPlayingState
@@ -40,6 +41,7 @@ import dev.animeshvarma.aetherion.plugins.PluginPersistenceStore
 import dev.animeshvarma.aetherion.plugins.SharedPreferencesPluginStore
 import dev.animeshvarma.aetherion.util.DeviceFingerprint
 import javax.inject.Singleton
+import java.io.File
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -125,6 +127,12 @@ object PluginsModule {
 
     @Provides
     @Singleton
+    fun provideNoteHistoryStore(
+        @ApplicationContext context: Context
+    ): NoteHistoryStore = NoteHistoryStore(File(context.filesDir, "note_history.json"))
+
+    @Provides
+    @Singleton
     fun provideNotesPickerClient(
         apiClient: InstagramApiClient,
         deviceFingerprint: DeviceFingerprint
@@ -189,11 +197,13 @@ object PluginsModule {
         nativeSteps: NativeSteps,
         appForegroundState: AppForegroundState,
         nowPlayingState: NowPlayingState,
-        persistenceStore: PluginPersistenceStore
+        persistenceStore: PluginPersistenceStore,
+        noteHistoryStore: NoteHistoryStore
     ): PluginActionDispatcher {
         val notesHandler = NotesActionHandler(
             client = notesClient,
-            usernameResolver = { username -> profileViewClient.resolveUserId(username) }
+            usernameResolver = { username -> profileViewClient.resolveUserId(username) },
+            noteHistory = noteHistoryStore
         )
         return PluginActionDispatcher(
             handler = notesHandler,
