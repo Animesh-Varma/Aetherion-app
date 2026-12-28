@@ -98,7 +98,7 @@ class DailyVerificationTest {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
-                    VerificationPolicy.classifyFailure(t)
+                    VerificationPolicy.classifyLoginFailure(t)
                 }
                 selfUsername = username
 

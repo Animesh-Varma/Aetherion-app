@@ -112,6 +112,29 @@ object VerificationPolicy {
     fun classifyFailure(throwable: Throwable?): String =
         classifyFailure(throwable?.message ?: throwable?.javaClass?.simpleName)
 
+    private val httpCodePattern = Regex("""\bhttp\s+(\d{3})\b""", RegexOption.IGNORE_CASE)
+
+    /** Maps safe login failure markers to fixed categories without echoing server bodies. */
+    fun classifyLoginFailure(throwable: Throwable?): String {
+        val text = (throwable?.message ?: throwable?.javaClass?.simpleName).orEmpty().lowercase()
+        val code = httpCodePattern.find(text)?.groupValues?.getOrNull(1)
+        val fixed = when {
+            "challenge_required" in text -> "login challenge required"
+            "consent_required" in text -> "login consent required"
+            "invalid_user" in text -> "invalid credentials"
+            "rate_limit" in text || "too_many_requests" in text || "429" in text -> "rate limited"
+            "sentry_block" in text -> "request blocked"
+            "needs_upgrade" in text -> "app upgrade required"
+            else -> null
+        }
+        if (fixed != null) return fixed
+        return when {
+            "did not return a session" in text || "rejected the new session" in text ->
+                if (code != null) "login failed (HTTP $code)" else "login failed"
+            else -> classifyFailure(throwable)
+        }
+    }
+
     fun sanitizeReason(raw: String): String {
         val singleLine = raw.replace('\n', ' ').replace('\r', ' ').trim()
         val scrubbed = singleLine

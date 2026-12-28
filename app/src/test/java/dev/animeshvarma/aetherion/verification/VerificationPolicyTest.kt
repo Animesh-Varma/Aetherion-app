@@ -62,6 +62,45 @@ class VerificationPolicyTest {
     }
 
     @Test
+    fun loginFailureClassificationKeepsSafeReasonAndHttpCodeOnly() {
+        assertEquals(
+            "login challenge required",
+            VerificationPolicy.classifyLoginFailure(
+                RuntimeException("Instagram did not return a session (HTTP 400 Bad Request, challenge_required).")
+            )
+        )
+        assertEquals(
+            "login consent required",
+            VerificationPolicy.classifyLoginFailure(
+                RuntimeException("Instagram did not return a session (HTTP 400, consent_required).")
+            )
+        )
+        assertEquals(
+            "rate limited",
+            VerificationPolicy.classifyLoginFailure(
+                RuntimeException("Instagram did not return a session (HTTP 429, too_many_requests).")
+            )
+        )
+        assertEquals(
+            "login failed (HTTP 400)",
+            VerificationPolicy.classifyLoginFailure(
+                RuntimeException("Instagram did not return a session (HTTP 400 Bad Request, no explicit error marker).")
+            )
+        )
+        assertEquals(
+            "login failed (HTTP 401)",
+            VerificationPolicy.classifyLoginFailure(
+                RuntimeException("Instagram rejected the new session (HTTP 401).")
+            )
+        )
+        val safe = VerificationPolicy.classifyLoginFailure(
+            RuntimeException("Instagram did not return a session (HTTP 400, secret=abc123 user test@example.com).")
+        )
+        assertFalse(safe.contains("abc123"))
+        assertFalse(safe.contains("test@example.com"))
+    }
+
+    @Test
     fun missingZca2ReceiptFallbackIsDebugVerificationOnly() {
         assertTrue(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = true))
         assertFalse(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = false))
