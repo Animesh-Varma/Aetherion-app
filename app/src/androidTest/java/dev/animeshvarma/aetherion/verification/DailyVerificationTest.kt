@@ -49,7 +49,7 @@ class DailyVerificationTest {
         val checkedAt = Instant.now().toString()
         val resultFile = File(context.filesDir, "verification_result.json")
         val credsFile = File(context.filesDir, "verification_credentials.json")
-        var result: VerificationRunResult = VerificationPolicy.allBroken(
+        var result: VerificationRunResult = VerificationPolicy.checkFailed(
             checkedAt,
             "verification did not run"
         )
@@ -61,7 +61,7 @@ class DailyVerificationTest {
         try {
             val creds = readCredentials(credsFile)
             if (creds == null) {
-                result = VerificationPolicy.allBroken(checkedAt, "verification credentials unavailable")
+                result = VerificationPolicy.checkFailed(checkedAt, "verification credentials unavailable")
             } else {
                 val entry = EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -108,7 +108,7 @@ class DailyVerificationTest {
                     } else {
                         "login failed: $loginFailure"
                     }
-                    result = VerificationPolicy.allBroken(checkedAt, detail)
+                    result = VerificationPolicy.checkFailed(checkedAt, detail)
                 } else {
                     val checks = mutableListOf<ItemCheck>()
                     checks += runItem("001") { checkColour(notesClient, selfId, pendingNoteIds) }
@@ -137,7 +137,7 @@ class DailyVerificationTest {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            result = VerificationPolicy.allBroken(
+            result = VerificationPolicy.checkFailed(
                 checkedAt,
                 "verification error: ${VerificationPolicy.classifyFailure(t)}"
             )

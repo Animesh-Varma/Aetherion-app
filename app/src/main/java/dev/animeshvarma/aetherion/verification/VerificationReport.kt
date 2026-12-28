@@ -33,6 +33,7 @@ object VerificationPolicy {
     const val LIVE_TOTAL = 6
     const val STATUS_PASSED = "passed"
     const val STATUS_BROKEN = "broken"
+    const val STATUS_NOT_CHECKED = "not_checked"
 
     val liveItems: List<VerificationLiveItem> = listOf(
         VerificationLiveItem("001", "Colour"),
@@ -49,14 +50,14 @@ object VerificationPolicy {
         prettyPrint = false
     }
 
-    fun allBroken(checkedAt: String, reason: String): VerificationRunResult {
+    fun checkFailed(checkedAt: String, reason: String): VerificationRunResult {
         val detail = sanitizeReason(reason).ifBlank { "verification did not run" }
         return VerificationRunResult(
             checkedAt = checkedAt,
             loginStatus = "failed",
             loginDetail = detail,
             items = liveItems.map {
-                VerificationItemResult(it.index, it.name, STATUS_BROKEN, detail)
+                VerificationItemResult(it.index, it.name, STATUS_NOT_CHECKED, detail)
             }
         )
     }
@@ -77,7 +78,7 @@ object VerificationPolicy {
             ?.takeIf { it.items.isNotEmpty() }
 
     fun brokenIndices(result: VerificationRunResult): List<String> =
-        result.items.filter { it.status != STATUS_PASSED }.map { it.index }
+        result.items.filter { it.status == STATUS_BROKEN }.map { it.index }
 
     /**
      * Emulators cannot mint a hardware-backed ZCA v2 receipt. Only the debug verification

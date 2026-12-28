@@ -23,8 +23,8 @@ class VerificationPolicyTest {
     }
 
     @Test
-    fun allBrokenMarksEveryLiveItemWithSanitizedReason() {
-        val result = VerificationPolicy.allBroken(
+    fun checkFailedMarksEveryLiveItemNotCheckedWithSanitizedReason() {
+        val result = VerificationPolicy.checkFailed(
             checkedAt = "2026-12-28T06:30:00Z",
             reason = "login failed: secret=abc123 user test@example.com 1234567890"
         )
@@ -33,8 +33,9 @@ class VerificationPolicyTest {
         assertFalse(result.loginDetail.orEmpty().contains("abc123"))
         assertFalse(result.loginDetail.orEmpty().contains("test@example.com"))
         assertFalse(result.loginDetail.orEmpty().contains("1234567890"))
-        assertTrue(result.items.all { it.status == VerificationPolicy.STATUS_BROKEN })
-        assertEquals(6, VerificationPolicy.brokenIndices(result).size)
+        assertTrue(result.items.all { it.status == VerificationPolicy.STATUS_NOT_CHECKED })
+        assertTrue(result.items.none { it.status == VerificationPolicy.STATUS_BROKEN })
+        assertTrue(VerificationPolicy.brokenIndices(result).isEmpty())
     }
 
     @Test
