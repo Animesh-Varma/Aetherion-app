@@ -102,6 +102,32 @@ class VerificationPolicyTest {
     }
 
     @Test
+    fun networkFailuresRetryOnlyTransientItemsAndMajorityBecomesCheckError() {
+        assertTrue(VerificationPolicy.isTransientNetworkFailure("create failed: network_error"))
+        assertTrue(VerificationPolicy.isTransientNetworkFailure("read-back failed: network unavailable"))
+        assertFalse(VerificationPolicy.isTransientNetworkFailure("read-back failed: field mismatch"))
+        assertTrue(VerificationPolicy.shouldRetryNetworkFailure(false, "create failed: network_error", 0))
+        assertTrue(VerificationPolicy.shouldRetryNetworkFailure(false, "create failed: network_error", 1))
+        assertFalse(VerificationPolicy.shouldRetryNetworkFailure(false, "create failed: network_error", 2))
+        assertFalse(VerificationPolicy.shouldRetryNetworkFailure(true, "create failed: network_error", 0))
+        assertFalse(VerificationPolicy.shouldRetryNetworkFailure(false, "read-back failed: field mismatch", 0))
+        assertEquals(1500L, VerificationPolicy.retryDelayMs(1))
+        assertEquals(3000L, VerificationPolicy.retryDelayMs(2))
+        assertFalse(VerificationPolicy.networkFailureMajority(3))
+        assertTrue(VerificationPolicy.networkFailureMajority(4))
+        assertTrue(VerificationPolicy.networkFailureMajority(6))
+        val failed = VerificationPolicy.deviceNetworkFailed(
+            checkedAt = "2026-12-28T10:00:00Z",
+            reason = "device network unavailable during verification"
+        )
+        assertEquals("ok", failed.loginStatus)
+        assertEquals("error", failed.checkStatus)
+        assertEquals("device network unavailable during verification", failed.checkDetail)
+        assertTrue(failed.items.all { it.status == VerificationPolicy.STATUS_NOT_CHECKED })
+        assertTrue(VerificationPolicy.brokenIndices(failed).isEmpty())
+    }
+
+    @Test
     fun missingZca2ReceiptFallbackIsDebugVerificationOnly() {
         assertTrue(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = true))
         assertFalse(VerificationPolicy.canProceedWithoutZca2(debugBuild = true, verificationOptIn = false))

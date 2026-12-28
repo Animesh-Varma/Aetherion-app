@@ -25,7 +25,9 @@ data class VerificationRunResult(
     @SerialName("checked_at") val checkedAt: String,
     @SerialName("login_status") val loginStatus: String,
     @SerialName("login_detail") val loginDetail: String? = null,
-    val items: List<VerificationItemResult>
+    val items: List<VerificationItemResult>,
+    @SerialName("check_status") val checkStatus: String? = null,
+    @SerialName("check_detail") val checkDetail: String? = null
 )
 
 /** Pure report/policy model shared by the instrumentation harness and JVM tests. */
@@ -79,6 +81,46 @@ object VerificationPolicy {
 
     fun brokenIndices(result: VerificationRunResult): List<String> =
         result.items.filter { it.status == STATUS_BROKEN }.map { it.index }
+
+    const val MAX_NETWORK_RETRIES = 2
+
+    fun isTransientNetworkFailure(detail: String): Boolean {
+        val text = detail.lowercase()
+        return "network_error" in text ||
+            "network unavailable" in text ||
+            "network request failed" in text ||
+            "timed out" in text ||
+            "timeout" in text ||
+            "failed to connect" in text ||
+            "unreachable" in text
+    }
+
+    fun shouldRetryNetworkFailure(passed: Boolean, detail: String, retriesDone: Int): Boolean =
+        !passed && retriesDone < MAX_NETWORK_RETRIES && isTransientNetworkFailure(detail)
+
+    fun retryDelayMs(nextRetry: Int): Long = if (nextRetry <= 1) 1500L else 3000L
+
+    /** True when network failures affect a majority of the six live items (4 or more). */
+    fun networkFailureMajority(networkFailures: Int): Boolean =
+        networkFailures > LIVE_TOTAL / 2
+
+    /**
+     * Device/network failure affecting most items is a check error, not six broken
+     * items: keep items not_checked and surface check_status=error.
+     */
+    fun deviceNetworkFailed(checkedAt: String, reason: String): VerificationRunResult {
+        val detail = sanitizeReason(reason).ifBlank { "device network unavailable" }
+        return VerificationRunResult(
+            checkedAt = checkedAt,
+            loginStatus = "ok",
+            loginDetail = null,
+            items = liveItems.map {
+                VerificationItemResult(it.index, it.name, STATUS_NOT_CHECKED, detail)
+            },
+            checkStatus = "error",
+            checkDetail = detail
+        )
+    }
 
     /**
      * Emulators cannot mint a hardware-backed ZCA v2 receipt. Only the debug verification

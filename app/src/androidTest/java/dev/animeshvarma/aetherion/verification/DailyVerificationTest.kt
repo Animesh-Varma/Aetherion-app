@@ -111,27 +111,37 @@ class DailyVerificationTest {
                     result = VerificationPolicy.checkFailed(checkedAt, detail)
                 } else {
                     val checks = mutableListOf<ItemCheck>()
-                    checks += runItem("001") { checkColour(notesClient, selfId, pendingNoteIds) }
-                    checks += runItem("002") { checkMusic(notesClient, picker, selfId, pendingNoteIds) }
-                    checks += runItem("003") { checkVisibility(notesClient, selfId, pendingNoteIds) }
-                    checks += runItem("004") { checkGif(notesClient, picker, selfId, pendingNoteIds) }
-                    checks += runItem("005") { checkLocation(notesClient, picker, selfId, pendingNoteIds) }
-                    checks += runItem("027") {
+                    checks += runItemWithRetry("001") { checkColour(notesClient, selfId, pendingNoteIds) }
+                    checks += runItemWithRetry("002") { checkMusic(notesClient, picker, selfId, pendingNoteIds) }
+                    checks += runItemWithRetry("003") { checkVisibility(notesClient, selfId, pendingNoteIds) }
+                    checks += runItemWithRetry("004") { checkGif(notesClient, picker, selfId, pendingNoteIds) }
+                    checks += runItemWithRetry("005") { checkLocation(notesClient, picker, selfId, pendingNoteIds) }
+                    checks += runItemWithRetry("027") {
                         checkPostCount(profileClient, selfUsername)
                     }
-                    result = VerificationPolicy.passed(
-                        checkedAt,
-                        checks.map { check ->
-                            val meta = VerificationPolicy.liveItems.first { it.index == check.index }
-                            VerificationItemResult(
-                                index = check.index,
-                                name = meta.name,
-                                status = if (check.passed) VerificationPolicy.STATUS_PASSED
-                                else VerificationPolicy.STATUS_BROKEN,
-                                detail = VerificationPolicy.sanitizeReason(check.detail)
-                            )
-                        }
-                    )
+                    val networkFailures = checks.count { check ->
+                        !check.passed && VerificationPolicy.isTransientNetworkFailure(check.detail)
+                    }
+                    if (VerificationPolicy.networkFailureMajority(networkFailures)) {
+                        result = VerificationPolicy.deviceNetworkFailed(
+                            checkedAt,
+                            "device network unavailable during verification"
+                        )
+                    } else {
+                        result = VerificationPolicy.passed(
+                            checkedAt,
+                            checks.map { check ->
+                                val meta = VerificationPolicy.liveItems.first { it.index == check.index }
+                                VerificationItemResult(
+                                    index = check.index,
+                                    name = meta.name,
+                                    status = if (check.passed) VerificationPolicy.STATUS_PASSED
+                                    else VerificationPolicy.STATUS_BROKEN,
+                                    detail = VerificationPolicy.sanitizeReason(check.detail)
+                                )
+                            }
+                        )
+                    }
                 }
             }
         } catch (e: CancellationException) {
@@ -183,6 +193,17 @@ class DailyVerificationTest {
         } catch (t: Throwable) {
             ItemCheck(index, false, "failed: ${VerificationPolicy.classifyFailure(t)}")
         }
+    }
+
+    private suspend fun runItemWithRetry(index: String, block: suspend () -> ItemCheck): ItemCheck {
+        var retries = 0
+        var result = runItem(index, block)
+        while (VerificationPolicy.shouldRetryNetworkFailure(result.passed, result.detail, retries)) {
+            retries += 1
+            delay(VerificationPolicy.retryDelayMs(retries))
+            result = runItem(index, block)
+        }
+        return result
     }
 
     private fun failureDetail(stage: String, outcome: NotesOutcome.Failure): String =
