@@ -30,13 +30,13 @@ Just want a look around first? Open the app and choose **Preview demo UI** to br
 
 ## What you can do
 
-**Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent writes you can copy (last 100; cleared with app data).
+**Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent Note changes you can copy with **Copy notes** (last 100 writes; cleared with app data).
 
 **Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens. Three plugins are on the Hub right now:
 
 - **Profile Viewer** — look up an Instagram username and open the profile inside Aetherion, including private accounts you already see as a mutual follower.
-- **Set Note** — a composer for your short status: multi-line text, music, location, a GIF, styles, audience and comments.
-- **Euterpe** — keep your status in sync with what you're listening to, with optional matched music and an idle state for when nothing is playing.
+- **Set Note** — compose a Note with multi-line text, music, location, a GIF, styles, audience and comments.
+- **Euterpe** — share what you're listening to as your Note, with optional matched music and an idle Note for when nothing is playing.
 
 You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub.
 
