@@ -2,7 +2,7 @@
 
 # Aetherion
 
-**An independent, local-first Android client for Instagram Notes and profiles, built to grow through plugins.**
+**An independent, local-first Android client for Instagram, built to grow through plugins.**
 
 [Aetherion](https://github.com/Animesh-Varma/Aetherion) · [Aetherion SDK](https://github.com/Animesh-Varma/Aetherion-SDK) · [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) · [Releases](https://github.com/Animesh-Varma/Aetherion-app/releases/latest)
 
@@ -22,23 +22,21 @@ Contact: <animesh_varma@protonmail.com>
 
 ## What Aetherion is
 
-Aetherion is a small Android app I'm building in the open. It talks to Instagram straight from your phone and keeps your session on the device. There's no cloud backend, no relay server and no separate account to create.
+Aetherion is a small Android client for Instagram that I'm building in the open. It talks to Instagram straight from your phone and keeps your session on the device. There's no cloud backend, no relay server and no separate account to create.
 
-Notes and profiles are where it starts, but the plan is bigger than that. The app is built around a plugin runtime and SDK so more of what you can do on Instagram can be added over time without making the core harder to trust or use. At v0.0.1, Notes are the only thing Aetherion writes — it doesn't send DMs, follow people, or post stories.
+It starts with a small core and is built around a plugin runtime and SDK so the rest of the client can be added over time without making the app harder to trust or use. This isn't meant to stay a narrow slice of Instagram — the pieces are there to keep growing. The core is deliberately conservative about what it writes: actions only happen through plugins you install and approve.
 
 Just want a look around first? Open the app and choose **Preview demo UI** to browse the screens with demo data, offline.
 
 ## What you can do
 
-**Your profile and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent Note changes you can copy with **Copy notes** (last 100 writes; cleared with app data).
-
-**Notes, through plugins.** Aetherion supports Instagram Notes at the app level, and the Hub's Set Note plugin gives you a composer for them — multi-line text, styles or colours, music, a location, a GIF, an audience and comments. Euterpe can also update your Note automatically from what you're listening to.
+**Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent writes you can copy (last 100; cleared with app data).
 
 **Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens. Three plugins are on the Hub right now:
 
 - **Profile Viewer** — look up an Instagram username and open the profile inside Aetherion, including private accounts you already see as a mutual follower.
-- **Set Note** — compose an Instagram Note with text, music, location, a GIF, styles, audience and comments.
-- **Euterpe** — share what you're listening to as your Instagram Note, with optional matched music and an idle Note for when nothing is playing.
+- **Set Note** — a composer for your short status: multi-line text, music, location, a GIF, styles, audience and comments.
+- **Euterpe** — keep your status in sync with what you're listening to, with optional matched music and an idle state for when nothing is playing.
 
 You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub.
 
