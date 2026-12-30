@@ -1,18 +1,24 @@
 <img src="docs/logo.svg" width="72" height="72" alt="Aetherion logo">
 
-# Aetherion
+# AETHERION
 
 **An independent, local-first Android client for Instagram, built to grow through plugins.**
 
-[Aetherion](https://github.com/Animesh-Varma/Aetherion) · [Aetherion SDK](https://github.com/Animesh-Varma/Aetherion-SDK) · [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) · [Releases](https://github.com/Animesh-Varma/Aetherion-app/releases/latest)
+![Version](https://img.shields.io/badge/Version-v0.0.1%20Preview-blue?style=flat-square&logo=android)
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)
 
-Contact: <animesh_varma@protonmail.com>
+Aetherion is a small Android client for Instagram that I'm building in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
 
-> **Status:** public v0.0.1 (Hedgehog) preview. It's an early build I'm working on in the open, so expect rough edges. Use it with accounts and devices you control, and follow the platform's terms.
+I'm starting small, but this isn't meant to stay a narrow slice of Instagram. The app is built around a plugin runtime and SDK so more of the client can be added over time without making the core harder to trust or use.
+
+> [!NOTE]
+> **Status:** public **v0.0.1 (Hedgehog)** preview. Expect rough edges while it's early. Use accounts and devices you control, and follow the platform's terms.
 >
-> **Accounts with 2FA are not supported yet.**
+> **2FA:** accounts with two-factor authentication are not currently supported.
 >
 > Aetherion is an independent project, not affiliated with, authorized by, or endorsed by Meta Platforms, Inc. or Instagram. Instagram is a trademark of its owner. This is an unofficial client for personal use, provided as-is and at your own risk.
+
+---
 
 ## Screenshots
 
@@ -20,13 +26,7 @@ Contact: <animesh_varma@protonmail.com>
 |---|---|---|---|
 | <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/euterpe.png" width="220" alt="Euterpe plugin detail with harp logo"> | <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> |
 
-## What Aetherion is
-
-Aetherion is a small Android client for Instagram that I'm building in the open. It talks to Instagram straight from your phone and keeps your session on the device. There's no cloud backend, no relay server and no separate account to create.
-
-It starts with a small core and is built around a plugin runtime and SDK so the rest of the client can be added over time without making the app harder to trust or use. This isn't meant to stay a narrow slice of Instagram — the pieces are there to keep growing. The core is deliberately conservative about what it writes: actions only happen through plugins you install and approve.
-
-Just want a look around first? Open the app and choose **Preview demo UI** to browse the screens with demo data, offline.
+---
 
 ## What you can do
 
@@ -40,11 +40,13 @@ Just want a look around first? Open the app and choose **Preview demo UI** to br
 
 You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub.
 
+Just want a look around first? Open the app and choose **Preview demo UI** to browse the screens with demo data, offline.
+
+---
+
 ## Privacy and limits
 
 Your session, device keys and settings stay on your phone. There's no Aetherion server collecting them. Plugin secrets are encrypted with Android Keystore, removed when you disable or uninstall the plugin, and the Logs tab hides sensitive values.
-
-A few things worth knowing before you start:
 
 - **Accounts with 2FA aren't supported yet.** Sign-in won't work on them for now.
 - **Use accounts and devices you control**, and follow the platform's terms. Those terms and the underlying protocol can change, and this is only a v0.0.1 preview.
@@ -52,10 +54,18 @@ A few things worth knowing before you start:
 - **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
 - **Euterpe's on-by-default Last.fm fallback** reads a volunteer community feed at `lfm.xiffy.nl`, not an official Last.fm API, so it can lag or go offline. You can turn it off or limit local now-playing to selected music apps.
 
-## Contact
-
-**Email:** <animesh_varma@protonmail.com> · **Issues:** [Aetherion-app issues](https://github.com/Animesh-Varma/Aetherion-app/issues) · **Plugin submissions:** [Submit a plugin](https://forms.gle/kAtqbz25WWVU88Vt9) · **Plugin reports:** [Report a plugin](https://forms.gle/ciwifu6R62FmUgBB7)
+---
 
 ## License
 
 Copyright (C) 2026 Animesh Varma. Aetherion-app is licensed under **GPL-3.0-or-later**; see [LICENSE](LICENSE) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for bundled third-party components.
+
+---
+
+## Contact
+
+If you have questions, ideas, or want to help:
+
+Email: `animesh_varma@protonmail.com`
+
+**Note:** I am a high school student building this project in my spare time. My foray into Android, Instagram's protocol and plugin sandboxes is an ongoing learning process, so there will be mistakes. Contributors, pull requests, and general advice are always more than welcome!
