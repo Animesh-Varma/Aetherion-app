@@ -7,9 +7,9 @@
 ![Version](https://img.shields.io/badge/Version-v0.0.1%20Preview-blue?style=flat-square&logo=android)
 ![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)
 
-Aetherion is a small Android client for Instagram, built in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
+Aetherion is an Android client for Instagram, built in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
 
-The project starts small, but this isn't meant to stay a narrow slice of Instagram. The app is built around a plugin runtime and SDK so more of the client can be added over time without making the core harder to trust or use.
+The project starts with a focused core, but this isn't meant to stay a narrow slice of Instagram. The app is built around a plugin runtime and SDK so more of the client can be added over time without making the core harder to trust or use.
 
 > [!NOTE]
 > **Status:** public **v0.0.1 (Hedgehog)** preview. Expect rough edges while it's early. Use accounts and devices you control, and follow the platform's terms.
@@ -32,13 +32,11 @@ The project starts small, but this isn't meant to stay a narrow slice of Instagr
 
 **Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent Note changes you can copy with **Copy notes** (last 100 writes; cleared with app data).
 
-**Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens. Three plugins are on the Hub right now:
+**Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens.
 
-- **Profile Viewer** — look up an Instagram username and open the profile inside Aetherion, including private accounts you already see as a mutual follower.
-- **Set Note** — compose a Note with multi-line text, music, location, a GIF, styles, audience and comments.
-- **Euterpe** — share what you're listening to as your Note, with optional matched music and an idle Note for when nothing is playing.
+You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub (the Hub doesn't have its source).
 
-You can also add a local `.py` file yourself with **Add plugin**. Aetherion treats it as Unofficial, and it won't update through the Hub.
+To share a plugin on the Hub, open a pull request to [Aetherion-hub](https://github.com/Animesh-Varma/Aetherion-hub) (preferred — see the [PR template](https://github.com/Animesh-Varma/Aetherion-hub/blob/master/.github/PULL_REQUEST_TEMPLATE.md); contributors are credited on the Hub repository) or use the [Submit a plugin](https://forms.gle/kAtqbz25WWVU88Vt9) form. To report a listed plugin, use [Report a plugin](https://forms.gle/ciwifu6R62FmUgBB7).
 
 Just want a look around first? Open the app and choose **Preview demo UI** to browse the screens with demo data, offline.
 
@@ -50,7 +48,7 @@ Your session, device keys and settings stay on your phone. There's no Aetherion 
 
 - **Accounts with 2FA aren't supported yet.** Sign-in won't work on them for now.
 - **Use accounts and devices you control**, and follow the platform's terms. Those terms and the underlying protocol can change, and this is only a v0.0.1 preview.
-- **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub only means the plugin is listed and looked over by Aetherion's maintainer — it isn't a security audit.
+- **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub means the plugin was looked over for safety before listing. It is not a guarantee and does not prevent mistakes or negligence by plugin authors or users — always check the permissions a plugin requests and do your own diligence.
 - **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
 - **Euterpe's on-by-default Last.fm fallback** reads a volunteer community feed at `lfm.xiffy.nl`, not an official Last.fm API, so it can lag or go offline. You can turn it off or limit local now-playing to selected music apps.
 
@@ -58,8 +56,8 @@ Your session, device keys and settings stay on your phone. There's no Aetherion 
 
 ## Contact
 
-If you have questions, ideas, or want to help:
+Questions, ideas, or just want to say hi? I'd love to hear from you — whether it's a bug, a plugin idea, or just feedback:
 
 Email: `animesh_varma@protonmail.com`
 
-**Note:** I am a high school student building this project in my spare time. My foray into Android, Instagram's protocol and plugin sandboxes is an ongoing learning process, so there will be mistakes. Contributors, pull requests, and general advice are always more than welcome!
+**Note:** I am a high school student building this project in my spare time. This is my first real attempt at a client and plugin ecosystem, so it's an ongoing learning process — there will be mistakes and rough edges. Contributors, pull requests, plugin ideas and general advice are always more than welcome!
