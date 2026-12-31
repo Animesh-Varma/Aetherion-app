@@ -17,11 +17,11 @@ class AccountModule(BaseModule):
     def mute(self, username: str, notes: bool = True, stories: bool = True):
         return self._sdk.execute_action(action="account.mute", action_type="WRITE", username=username, notes=notes, stories=stories)
 
-    def set_human_jitter(self, enabled: bool, intensity: str = "MEDIUM"):
-        return self._sdk.execute_action(action="account.set_human_jitter", action_type="WRITE", enabled=enabled, intensity=intensity)
+    def set_request_spacing(self, enabled: bool, intensity: str = "MEDIUM"):
+        return self._sdk.execute_action(action="account.set_request_spacing", action_type="WRITE", enabled=enabled, intensity=intensity)
 
-    def suggest_rate_limit(self, limit_config: Dict):
-        return self._sdk.execute_action(action="account.suggest_rate_limit", action_type="WRITE", limit_config=limit_config)
+    def configure_rate_limit(self, limit_config: Dict):
+        return self._sdk.execute_action(action="account.configure_rate_limit", action_type="WRITE", limit_config=limit_config)
 
     def set_pagination(self, fetch_type: str, pagination_config: Dict):
         return self._sdk.execute_action(action="account.set_pagination", action_type="WRITE", fetch_type=fetch_type, pagination_config=pagination_config)

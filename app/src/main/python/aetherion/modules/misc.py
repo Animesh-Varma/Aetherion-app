@@ -31,8 +31,8 @@ class MiscModule(BaseModule):
     def shortcode_to_media_id(self, shortcode: str):
         return self._sdk.execute_action(action="misc.shortcode_to_media_id", action_type="READ", shortcode=shortcode)
 
-    def mimic_human(self, enabled: bool):
-        return self._sdk.execute_action(action="misc.mimic_human", action_type="WRITE", enabled=enabled)
+    def session_pacing(self, enabled: bool):
+        return self._sdk.execute_action(action="misc.session_pacing", action_type="WRITE", enabled=enabled)
 
     def log_info(self, message: str):
         return self._sdk.execute_action(action="misc.log_info", action_type="WRITE", message=message)
