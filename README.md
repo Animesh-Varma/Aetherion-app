@@ -22,9 +22,9 @@ The project starts with a focused core, but this isn't meant to stay a narrow sl
 
 ## Screenshots
 
-| Profile (demo data) | Plugin Hub | Euterpe details | Install consent |
-|---|---|---|---|
-| <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/euterpe.png" width="220" alt="Euterpe plugin detail with harp logo"> | <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> |
+| Profile (demo data) | Plugin Hub | Install consent |
+|---|---|---|
+| <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> |
 
 ---
 
@@ -50,13 +50,13 @@ Your session, device keys and settings stay on your phone. There's no Aetherion 
 - **Use accounts and devices you control**, and follow the platform's terms. Those terms and the underlying protocol can change, and this is only a v0.0.1 preview.
 - **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub means the plugin was looked over for safety before listing. It is not a guarantee and does not prevent mistakes or negligence by plugin authors or users — always check the permissions a plugin requests and do your own diligence.
 - **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
-- **Euterpe's on-by-default Last.fm fallback** reads a volunteer community feed at `lfm.xiffy.nl`, not an official Last.fm API, so it can lag or go offline. You can turn it off or limit local now-playing to selected music apps.
+- **Optional plugin feeds:** some plugins read community feeds (for example a Last.fm fallback) that aren't official APIs and can lag or go offline; you can turn them off or limit local now-playing to selected music apps.
 
 ---
 
 ## Contact
 
-Questions, ideas, or just want to say hi? I'd love to hear from you — whether it's a bug, a plugin idea, or just feedback:
+Have something to say!
 
 Email: `animesh_varma@protonmail.com`
 
