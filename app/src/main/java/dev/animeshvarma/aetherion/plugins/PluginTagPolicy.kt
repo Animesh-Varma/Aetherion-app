@@ -98,7 +98,7 @@ object PluginTagPolicy {
 object PluginReviewPolicy {
     const val TAG_LABEL = "Reviewed"
     const val DESCRIPTION =
-        "Listed in the Aetherion Hub and reviewed by Aetherion maintainers; not a security audit"
+        "Looked over for safety before listing; not a guarantee — check permissions and do your own diligence"
 
     fun sourceLabel(hubReviewed: Boolean, included: Boolean): String = when {
         hubReviewed -> "Source: Aetherion Hub"

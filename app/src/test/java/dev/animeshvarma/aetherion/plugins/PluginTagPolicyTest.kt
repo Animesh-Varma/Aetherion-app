@@ -58,7 +58,10 @@ class PluginTagPolicyTest {
         assertEquals("Source: Aetherion Hub", PluginReviewPolicy.sourceLabel(hubReviewed = true, included = false))
         assertEquals("Source: Included app plugin", PluginReviewPolicy.sourceLabel(hubReviewed = false, included = true))
         assertEquals("Source: Local file", PluginReviewPolicy.sourceLabel(hubReviewed = false, included = false))
-        assertTrue(PluginReviewPolicy.DESCRIPTION.contains("reviewed by Aetherion maintainers"))
+        assertTrue(PluginReviewPolicy.DESCRIPTION.contains("Looked over for safety before listing"))
+        assertTrue(PluginReviewPolicy.DESCRIPTION.contains("not a guarantee"))
+        assertTrue(PluginReviewPolicy.DESCRIPTION.contains("your own diligence"))
+        assertTrue(!PluginReviewPolicy.DESCRIPTION.contains("security audit"))
         assertTrue(!PluginReviewPolicy.DESCRIPTION.contains("Reviewed in Hub"))
     }
 }

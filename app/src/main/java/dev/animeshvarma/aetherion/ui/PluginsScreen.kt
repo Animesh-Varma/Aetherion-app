@@ -873,8 +873,10 @@ private fun PluginConsentDialog(
                             )
                         } else if (plugin.hubReviewed) {
                             Text(
-                                text = "Reviewed means listed in the Aetherion Hub and reviewed by " +
-                                    "Aetherion maintainers; it is not a security audit or security guarantee.",
+                                text = "Reviewed means the plugin was looked over for safety before " +
+                                    "listing. It is not a guarantee and does not prevent mistakes or " +
+                                    "negligence by plugin authors or users — always check the permissions " +
+                                    "it requests and do your own diligence.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -1081,10 +1083,11 @@ private fun PluginHubTab(
                             }
                         }
                         Text(
-                            text = "Curated plugins listed in the Aetherion Hub (reviewed by " +
-                                "Aetherion maintainers, not a security audit). Sync refreshes " +
-                                "metadata, READMEs and logos only; bundle code downloads only after " +
-                                "you open a plugin and confirm the install consent.",
+                            text = "Curated plugins listed in the Aetherion Hub (looked over for " +
+                                "safety before listing; not a guarantee — always check permissions " +
+                                "and do your own diligence). Sync refreshes metadata, READMEs and " +
+                                "logos only; bundle code downloads only after you open a plugin " +
+                                "and confirm the install consent.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1392,9 +1395,11 @@ private fun HubPluginDetailScreen(
                             )
                         )
                         Text(
-                            text = "Reviewed means listed in the Aetherion Hub and reviewed by " +
-                                "Aetherion maintainers; it is not a security audit. Plugins run in " +
-                                "a restricted in-process Python sandbox (not OS-process isolation).",
+                            text = "Reviewed means the plugin was looked over for safety before " +
+                                "listing. It is not a guarantee and does not prevent mistakes or " +
+                                "negligence by plugin authors or users — always check the permissions " +
+                                "it requests and do your own diligence. Plugins run in a restricted " +
+                                "in-process Python sandbox (not OS-process isolation).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
