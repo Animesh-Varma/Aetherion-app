@@ -36,6 +36,11 @@ class VerificationPolicyTest {
         assertTrue(result.items.all { it.status == VerificationPolicy.STATUS_NOT_CHECKED })
         assertTrue(result.items.none { it.status == VerificationPolicy.STATUS_BROKEN })
         assertTrue(VerificationPolicy.brokenIndices(result).isEmpty())
+        assertEquals("460.0.0.45.74", result.instagramReferenceVersion)
+        assertEquals("386614055", result.instagramReferenceVersionCode)
+        val raw = VerificationPolicy.encode(result)
+        assertTrue(raw.contains("\"instagram_reference_version\":\"460.0.0.45.74\""))
+        assertTrue(raw.contains("\"instagram_reference_version_code\":\"386614055\""))
     }
 
     @Test
@@ -54,6 +59,8 @@ class VerificationPolicyTest {
         val raw = VerificationPolicy.encode(original)
         assertTrue(raw.contains("\"checked_at\":\"2026-12-28T06:30:00Z\""))
         assertTrue(raw.contains("\"login_status\":\"ok\""))
+        assertTrue(raw.contains("\"instagram_reference_version\":\"460.0.0.45.74\""))
+        assertTrue(raw.contains("\"instagram_reference_version_code\":\"386614055\""))
         val decoded = VerificationPolicy.decode(raw)
         assertNotNull(decoded)
         assertEquals(original, decoded)

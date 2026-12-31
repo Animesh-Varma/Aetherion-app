@@ -1,5 +1,6 @@
 package dev.animeshvarma.aetherion.verification
 
+import dev.animeshvarma.aetherion.util.Constants
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -27,7 +28,11 @@ data class VerificationRunResult(
     @SerialName("login_detail") val loginDetail: String? = null,
     val items: List<VerificationItemResult>,
     @SerialName("check_status") val checkStatus: String? = null,
-    @SerialName("check_detail") val checkDetail: String? = null
+    @SerialName("check_detail") val checkDetail: String? = null,
+    @SerialName("instagram_reference_version")
+    val instagramReferenceVersion: String = Constants.IG_VERSION,
+    @SerialName("instagram_reference_version_code")
+    val instagramReferenceVersionCode: String = Constants.IG_VERSION_CODE
 )
 
 /** Pure report/policy model shared by the instrumentation harness and JVM tests. */

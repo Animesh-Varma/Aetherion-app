@@ -16,6 +16,7 @@ import dev.animeshvarma.aetherion.notes.NotesPickerClient
 import dev.animeshvarma.aetherion.notes.PlaceSelection
 import dev.animeshvarma.aetherion.profile.ProfileFetchOutcome
 import dev.animeshvarma.aetherion.profile.ProfileViewClient
+import dev.animeshvarma.aetherion.util.Constants
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -167,7 +168,11 @@ class DailyVerificationTest {
                 }
             }
             credsFile.delete()
-            resultFile.writeText(VerificationPolicy.encode(result))
+            val reportResult = result.copy(
+                instagramReferenceVersion = Constants.IG_VERSION,
+                instagramReferenceVersionCode = Constants.IG_VERSION_CODE
+            )
+            resultFile.writeText(VerificationPolicy.encode(reportResult))
         }
         assertTrue("verification result was not written", resultFile.isFile)
     }
