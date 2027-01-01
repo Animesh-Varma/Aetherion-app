@@ -22,9 +22,18 @@ The project starts with a focused core, but this isn't meant to stay a narrow sl
 
 ## Screenshots
 
-| Profile (demo data) | Plugin Hub | Install consent |
+<details>
+<summary>Screenshots</summary>
+
+| Profile (demo data) | Plugin Hub | Plugins and installed |
 |---|---|---|
-| <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> |
+| <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/installed.png" width="220" alt="Plugins screen with Add plugin button"> |
+
+| Install consent | Logs | Login and preview |
+|---|---|---|
+| <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> | <img src="docs/screenshots/logs.png" width="220" alt="Plugin Logs screen with Copy notes action"> | <img src="docs/screenshots/login.png" width="220" alt="Login screen with Preview demo UI option"> |
+
+</details>
 
 ---
 
