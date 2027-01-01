@@ -48,6 +48,7 @@ class ComposerActivityTest {
     @Test
     fun composerActivityVariesOptionalStepsButAlwaysRunsCapturedCore() = runBlocking {
         val orders = mutableSetOf<List<String>>()
+        val core = setOf("listening", "spotify", "music_shelf")
         for (seed in 0..12) {
             val api = FakeComposerApi()
             val logs = mutableListOf<String>()
@@ -60,7 +61,7 @@ class ComposerActivityTest {
                 diagnosticLog = {}
             )
             activity.run(NotesActionRegistry.CREATE) { logs += it.message }
-            assertEquals(listOf("listening", "spotify", "music_shelf"), api.calls.take(3))
+            assertTrue(api.calls.containsAll(core))
             assertTrue(api.calls.size in 4..6)
             assertEquals(api.calls.size, delays.size)
             assertTrue(delays.all { it == 250L })
@@ -73,6 +74,39 @@ class ComposerActivityTest {
             orders += api.calls
         }
         assertTrue("composer activity should vary across runs", orders.size > 1)
+    }
+
+    @Test
+    fun composerActivityConsecutiveRunsVaryOrderAndDefaultTimingWithinBounds() = runBlocking {
+        val api = FakeComposerApi()
+        val delays = mutableListOf<Long>()
+        val activity = ComposerActivity(
+            api = api,
+            delayMillis = { delays += it },
+            random = Random(42),
+            diagnosticLog = {}
+        )
+        val core = setOf("listening", "spotify", "music_shelf")
+        val orders = mutableListOf<List<String>>()
+        val perRunDelays = mutableListOf<List<Long>>()
+        repeat(5) {
+            val callsBefore = api.calls.size
+            val delaysBefore = delays.size
+            activity.run(NotesActionRegistry.CREATE) {}
+            val runCalls = api.calls.drop(callsBefore)
+            val runDelays = delays.drop(delaysBefore)
+            assertTrue(runCalls.containsAll(core))
+            assertTrue(runCalls.size in 4..6)
+            assertEquals(runCalls.size, runDelays.size)
+            assertTrue(runDelays.all { it in 150L..1400L })
+            if (orders.isNotEmpty()) {
+                assertTrue("consecutive composer runs should differ in order", orders.last() != runCalls)
+            }
+            orders += runCalls
+            perRunDelays += runDelays
+        }
+        assertTrue(orders.toSet().size > 1)
+        assertTrue(perRunDelays.flatten().toSet().size > 1)
     }
 
     @Test
@@ -92,11 +126,13 @@ class ComposerActivityTest {
         )
         activity.run(NotesActionRegistry.CREATE) { logs += it.message }
         assertEquals(WarmupLogPolicy.triggerLine(NotesActionRegistry.CREATE), logs[0])
-        assertTrue(logs[1].endsWith("(unavailable)"))
-        assertTrue(logs[2].endsWith("(unavailable)"))
-        assertFalse(logs[3].endsWith("(unavailable)"))
+        val stepLogs = logs.drop(1).dropLast(1)
+        assertEquals(api.calls.size, stepLogs.size)
+        assertEquals(2, stepLogs.count { it.endsWith("(unavailable)") })
+        assertTrue(stepLogs.contains("Checked listening activity (unavailable)"))
+        assertTrue(stepLogs.contains("Checked linked music account (unavailable)"))
+        assertFalse(stepLogs.contains("Loaded music shelf (unavailable)"))
         assertEquals("Composer ready.", logs.last())
-        assertEquals("Loaded music shelf", logs[3])
         assertEquals(api.calls.size - 2, delays.size)
     }
 

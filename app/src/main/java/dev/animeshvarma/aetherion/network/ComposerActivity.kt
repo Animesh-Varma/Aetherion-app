@@ -63,8 +63,8 @@ interface PreWriteActivity {
 class ComposerActivity(
     private val api: ComposerActivityApi,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
-    private val jitterMillis: () -> Long = { Random.nextLong(180L, 1150L) },
     private val random: Random = Random.Default,
+    private val jitterMillis: () -> Long = { random.nextLong(180L, 1150L) },
     private val diagnosticLog: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("ACTIVITY", message)
     }
@@ -73,6 +73,9 @@ class ComposerActivity(
         val label: String,
         val call: suspend () -> NotesOutcome<Boolean>
     )
+
+    private val orderLock = Any()
+    private var lastOrder: List<String>? = null
 
     override suspend fun run(action: String, log: (WarmupLog) -> Unit) {
         log(WarmupLog(action, WarmupLogPolicy.triggerLine(action)))
@@ -87,11 +90,20 @@ class ComposerActivity(
             Step("Loaded music filters", api::audioSearchFilters)
         )
         // Captured composer preloads are the core; the remaining captured reads vary by
-        // composer path, so pick a shuffled subset and jitter every delay.
+        // composer path, so pick a shuffled subset, shuffle the order and jitter every delay.
+        // Extension point: future read-only composer preloads can be added to optionalPool.
         val optional = optionalPool
             .shuffled(random)
             .take(random.nextInt(1, optionalPool.size + 1))
-        for (step in core + optional) {
+        val ordered = synchronized(orderLock) {
+            var candidate = (core + optional).shuffled(random)
+            if (candidate.map { it.label } == lastOrder && candidate.size > 1) {
+                candidate = candidate.drop(1) + candidate.first()
+            }
+            lastOrder = candidate.map { it.label }
+            candidate
+        }
+        for (step in ordered) {
             executeStep(action, log, step)
         }
         log(WarmupLog(action, "Composer ready."))

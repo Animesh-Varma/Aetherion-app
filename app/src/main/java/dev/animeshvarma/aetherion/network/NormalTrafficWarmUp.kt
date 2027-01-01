@@ -125,11 +125,15 @@ class NormalTrafficRunner(
     private val bloksVersioningId: String = Constants.BLOKS_VERSION,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     private val newRequestId: () -> String = { UUID.randomUUID().toString() },
-    private val jitterMillis: () -> Long = { Random.nextLong(350L, 1851L) },
+    private val random: Random = Random.Default,
+    private val jitterMillis: () -> Long = { random.nextLong(350L, 1851L) },
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
-    private val tailOrder: (List<String>) -> List<String> = { steps -> steps.shuffled() },
+    private val stepOrder: (List<String>) -> List<String> = { steps -> steps.shuffled(random) },
     private val log: (String) -> Unit = { LoggingInterceptor.logSanitizedDiagnostic("WARMUP", it) }
 ) {
+
+    private val orderLock = Any()
+    private var lastOrder: List<String>? = null
 
     suspend fun run() {
         val selfUserId = selfUserIdProvider().trim()
@@ -142,55 +146,62 @@ class NormalTrafficRunner(
         val timezoneName = timezoneNameProvider()
         val timelineSessionId = newRequestId()
 
-        if (!runRest("reels_tray") {
-                api.reelsTray(
-                    NormalTrafficPayloads.reelsTrayFields(
-                        deviceId = deviceId,
-                        timezoneOffsetSeconds = timezoneOffsetSeconds,
-                        traySessionId = newRequestId(),
-                        requestId = newRequestId()
-                    )
-                )
-            }
-        ) return
-        delayBetween()
-
-        if (!runRest("feed_timeline") {
-                api.feedTimeline(
-                    NormalTrafficPayloads.feedTimelineFields(
-                        uuid = deviceId,
-                        phoneId = phoneIdProvider(),
-                        deviceId = deviceId,
-                        sessionId = timelineSessionId,
-                        requestId = newRequestId(),
-                        timezoneOffsetSeconds = timezoneOffsetSeconds,
-                        timezoneName = timezoneName,
-                        batteryLevel = batteryLevelProvider(),
-                        isCharging = isChargingProvider(),
-                        isDarkMode = isDarkModeProvider(),
-                        hasCameraPermission = hasCameraPermissionProvider(),
-                        nowMillis = nowMillis(),
-                        bloksVersioningId = bloksVersioningId
-                    )
-                )
-            }
-        ) return
-        delayBetween()
-
-        if (!runRest("get_latest_reel_media") {
-                api.latestReelMedia(
-                    userIdsJson = NormalTrafficPayloads.latestReelUserIdsJson(selfUserId),
-                    uuid = deviceId
-                )
-            }
-        ) return
-        delayBetween()
-
-        val tail = tailOrder(
-            listOf("icebreakers", "pending_requests_preview", "inbox_tray", "news_inbox")
+        // Extension point: future read-only warm-up reads can be added to this list; keep them
+        // bounded, read-only and permission-free of mutations, never mixing in writes.
+        val operations = listOf(
+            "reels_tray",
+            "feed_timeline",
+            "get_latest_reel_media",
+            "icebreakers",
+            "pending_requests_preview",
+            "inbox_tray",
+            "news_inbox"
         )
-        for ((index, op) in tail.withIndex()) {
+        val ordered = synchronized(orderLock) {
+            var candidate = stepOrder(operations)
+            if (candidate == lastOrder && candidate.size > 1) {
+                candidate = candidate.drop(1) + candidate.first()
+            }
+            lastOrder = candidate
+            candidate
+        }
+        for ((index, op) in ordered.withIndex()) {
             val ok = when (op) {
+                "reels_tray" -> runRest("reels_tray") {
+                    api.reelsTray(
+                        NormalTrafficPayloads.reelsTrayFields(
+                            deviceId = deviceId,
+                            timezoneOffsetSeconds = timezoneOffsetSeconds,
+                            traySessionId = newRequestId(),
+                            requestId = newRequestId()
+                        )
+                    )
+                }
+                "feed_timeline" -> runRest("feed_timeline") {
+                    api.feedTimeline(
+                        NormalTrafficPayloads.feedTimelineFields(
+                            uuid = deviceId,
+                            phoneId = phoneIdProvider(),
+                            deviceId = deviceId,
+                            sessionId = timelineSessionId,
+                            requestId = newRequestId(),
+                            timezoneOffsetSeconds = timezoneOffsetSeconds,
+                            timezoneName = timezoneName,
+                            batteryLevel = batteryLevelProvider(),
+                            isCharging = isChargingProvider(),
+                            isDarkMode = isDarkModeProvider(),
+                            hasCameraPermission = hasCameraPermissionProvider(),
+                            nowMillis = nowMillis(),
+                            bloksVersioningId = bloksVersioningId
+                        )
+                    )
+                }
+                "get_latest_reel_media" -> runRest("get_latest_reel_media") {
+                    api.latestReelMedia(
+                        userIdsJson = NormalTrafficPayloads.latestReelUserIdsJson(selfUserId),
+                        uuid = deviceId
+                    )
+                }
                 "icebreakers" -> runRest("icebreakers") { api.icebreakers() }
                 "pending_requests_preview" -> runRest("pending_requests_preview") {
                     api.pendingRequestsPreview(NormalTrafficPayloads.PENDING_INBOX_FILTERS)
@@ -202,7 +213,7 @@ class NormalTrafficRunner(
                 else -> true
             }
             if (!ok) return
-            if (index < tail.lastIndex) delayBetween()
+            if (index < ordered.lastIndex) delayBetween()
         }
         log("op=warmup ok=true")
     }

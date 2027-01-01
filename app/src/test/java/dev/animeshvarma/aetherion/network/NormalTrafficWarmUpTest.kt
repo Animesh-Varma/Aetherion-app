@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class NormalTrafficWarmUpTest {
 
@@ -192,7 +193,8 @@ class NormalTrafficWarmUpTest {
             api = api,
             delays = delays,
             logs = logs,
-            jitter = { 777L }
+            jitter = { 777L },
+            stepOrder = { it }
         )
         runner.run()
 
@@ -230,28 +232,82 @@ class NormalTrafficWarmUpTest {
     }
 
     @Test
-    fun tailOperationsCanRunInDifferentOrder() = runBlocking {
+    fun operationsCanRunInCustomOrder() = runBlocking {
         val api = FakeNormalTrafficApi()
         val runner = testRunner(
             api = api,
             delays = mutableListOf(),
             logs = mutableListOf(),
             jitter = { 777L },
-            tailOrder = { steps -> steps.reversed() }
+            stepOrder = { steps -> steps.reversed() }
         )
         runner.run()
         assertEquals(
             listOf(
-                "reels_tray",
-                "feed_timeline",
-                "get_latest_reel_media",
                 "news_inbox",
                 "inbox_tray",
                 "pending_requests_preview",
-                "icebreakers"
+                "icebreakers",
+                "get_latest_reel_media",
+                "feed_timeline",
+                "reels_tray"
             ),
             api.calls
         )
+    }
+
+    @Test
+    fun productionDefaultsVaryOrderAndTimingWithinBoundsAcrossRuns() = runBlocking {
+        val api = FakeNormalTrafficApi()
+        val delays = mutableListOf<Long>()
+        val logs = mutableListOf<String>()
+        var idCounter = 0
+        val runner = NormalTrafficRunner(
+            api = api,
+            deviceIdProvider = { "device-synthetic-0001" },
+            phoneIdProvider = { "phone-synthetic-0001" },
+            selfUserIdProvider = { "1001" },
+            timezoneOffsetSecondsProvider = { 19800 },
+            timezoneNameProvider = { "Asia/Kolkata" },
+            batteryLevelProvider = { 73 },
+            isChargingProvider = { true },
+            isDarkModeProvider = { true },
+            hasCameraPermissionProvider = { false },
+            nowMillis = { 1700000000000L },
+            newRequestId = { "id-synthetic-${idCounter++}" },
+            delayMillis = { delays.add(it) },
+            log = { logs.add(it) }
+        )
+        val expected = setOf(
+            "reels_tray",
+            "feed_timeline",
+            "get_latest_reel_media",
+            "icebreakers",
+            "pending_requests_preview",
+            "inbox_tray",
+            "news_inbox"
+        )
+        val orders = mutableListOf<List<String>>()
+        val allDelays = mutableListOf<Long>()
+        repeat(4) {
+            val beforeCalls = api.calls.size
+            val beforeDelays = delays.size
+            runner.run()
+            val runCalls = api.calls.drop(beforeCalls)
+            val runDelays = delays.drop(beforeDelays)
+            assertEquals(expected, runCalls.toSet())
+            assertEquals(7, runCalls.size)
+            assertEquals(6, runDelays.size)
+            assertTrue(runDelays.all { it in 350L..1800L })
+            if (orders.isNotEmpty()) {
+                assertTrue("consecutive warm-up runs should not be in identical order", orders.last() != runCalls)
+            }
+            orders += runCalls
+            allDelays += runDelays
+        }
+        assertTrue("warm-up order should vary", orders.toSet().size > 1)
+        assertTrue("warm-up jitter timing should vary", allDelays.toSet().size > 1)
+        assertTrue(logs.count { it == "op=warmup ok=true" } == 4)
     }
 
     @Test
@@ -365,7 +421,7 @@ class NormalTrafficWarmUpTest {
         delays: MutableList<Long>,
         logs: MutableList<String>,
         jitter: () -> Long,
-        tailOrder: (List<String>) -> List<String> = { it }
+        stepOrder: (List<String>) -> List<String> = { it }
     ): NormalTrafficRunner {
         var idCounter = 0
         return NormalTrafficRunner(
@@ -381,9 +437,10 @@ class NormalTrafficWarmUpTest {
             hasCameraPermissionProvider = { false },
             nowMillis = { 1700000000000L },
             newRequestId = { "id-synthetic-${idCounter++}" },
+            random = Random(1234),
             jitterMillis = jitter,
             delayMillis = { delays.add(it) },
-            tailOrder = tailOrder,
+            stepOrder = stepOrder,
             log = { logs.add(it) }
         )
     }

@@ -20,8 +20,8 @@ class NativeStepRunner(
     private val preWriteActivity: PreWriteActivity,
     private val api: ComposerActivityApi,
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
-    private val jitterMillis: () -> Long = { Random.nextLong(180L, 1150L) },
     private val random: Random = Random.Default,
+    private val jitterMillis: () -> Long = { random.nextLong(180L, 1150L) },
     private val diagnosticLog: (String) -> Unit = { message ->
         LoggingInterceptor.logSanitizedDiagnostic("NATIVE_STEPS", message)
     }
@@ -30,6 +30,9 @@ class NativeStepRunner(
         val label: String,
         val call: suspend () -> NotesOutcome<Boolean>
     )
+
+    private val stepOrderLock = Any()
+    private val lastStepOrders = mutableMapOf<String, List<String>>()
 
     override suspend fun prepare(action: String, log: (WarmupLog) -> Unit) {
         when (action) {
@@ -47,24 +50,42 @@ class NativeStepRunner(
         }
     }
 
-    private fun musicSteps(): List<Step> =
+    // Extension point: future read-only warm-up groups can use variedSteps; keep them
+    // read-only and never add write endpoints.
+    private fun musicSteps(): List<Step> = variedSteps(
         listOf(
             Step("Checked listening activity", api::listeningNow),
             Step("Loaded music shelf", api::preloadMusicShelf),
             Step("Loaded music filters", api::audioSearchFilters)
-        ).shuffled(random)
+        )
+    )
 
-    private fun profileSteps(): List<Step> =
+    private fun profileSteps(): List<Step> = variedSteps(
         listOf(
             Step("Refreshed profile details", api::profileInfo),
             Step("Refreshed viewer details", api::madridViewer)
-        ).shuffled(random)
+        )
+    )
 
-    private fun notesReadSteps(): List<Step> =
+    private fun notesReadSteps(): List<Step> = variedSteps(
         listOf(
             Step("Refreshed viewer details", api::madridViewer),
             Step("Refreshed profile details", api::profileInfo)
-        ).shuffled(random)
+        )
+    )
+
+    private fun variedSteps(steps: List<Step>): List<Step> {
+        if (steps.size < 2) return steps
+        return synchronized(stepOrderLock) {
+            val key = steps.map { it.label }.sorted().joinToString("|")
+            var ordered = steps.shuffled(random)
+            if (ordered.map { it.label } == lastStepOrders[key]) {
+                ordered = ordered.drop(1) + ordered.first()
+            }
+            lastStepOrders[key] = ordered.map { it.label }
+            ordered
+        }
+    }
 
     private suspend fun runSteps(
         action: String,

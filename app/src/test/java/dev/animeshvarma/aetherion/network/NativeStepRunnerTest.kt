@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class NativeStepRunnerTest {
 
@@ -98,5 +99,50 @@ class NativeStepRunnerTest {
         runner(calls).prepare("net.get_text") { logs += it }
         assertTrue(calls.isEmpty())
         assertTrue(logs.isEmpty())
+    }
+
+    @Test
+    fun nativeStepsVaryOrderAndTimingBetweenConsecutiveRunsWithinBounds() = runBlocking {
+        val calls = mutableListOf<String>()
+        val delays = mutableListOf<Long>()
+        val stepRunner = NativeStepRunner(
+            preWriteActivity = FakeActivity(calls),
+            api = FakeApi(calls),
+            delayMillis = { delays += it },
+            random = Random(11),
+            diagnosticLog = {}
+        )
+        val musicOrders = mutableListOf<List<String>>()
+        repeat(4) {
+            val beforeCalls = calls.size
+            val beforeDelays = delays.size
+            stepRunner.prepare("notes.find_music") {}
+            val runCalls = calls.drop(beforeCalls)
+            val runDelays = delays.drop(beforeDelays)
+            assertEquals(setOf("listening", "shelf", "filters"), runCalls.toSet())
+            assertEquals(3, runCalls.size)
+            assertEquals(3, runDelays.size)
+            assertTrue(runDelays.all { it in 150L..1400L })
+            if (musicOrders.isNotEmpty()) {
+                assertTrue("consecutive music warm-ups should differ in order", musicOrders.last() != runCalls)
+            }
+            musicOrders += runCalls
+        }
+        assertTrue(musicOrders.toSet().size > 1)
+        assertTrue(delays.toSet().size > 1)
+
+        val profileOrders = mutableListOf<List<String>>()
+        repeat(4) {
+            val beforeCalls = calls.size
+            stepRunner.prepare("profile.get") {}
+            val runCalls = calls.drop(beforeCalls)
+            assertEquals(setOf("profile", "viewer"), runCalls.toSet())
+            assertEquals(2, runCalls.size)
+            if (profileOrders.isNotEmpty()) {
+                assertTrue("consecutive profile warm-ups should differ in order", profileOrders.last() != runCalls)
+            }
+            profileOrders += runCalls
+        }
+        assertTrue(profileOrders.toSet().size == 2)
     }
 }
