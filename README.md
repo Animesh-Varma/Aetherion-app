@@ -31,7 +31,7 @@ The project starts with a focused core, but this isn't meant to stay a narrow sl
 
 | Install consent | Logs | Login and preview |
 |---|---|---|
-| <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> | <img src="docs/screenshots/logs.png" width="220" alt="Plugin Logs screen with Copy notes action"> | <img src="docs/screenshots/login.png" width="220" alt="Login screen with Preview demo UI option"> |
+| <img src="docs/screenshots/consent.png" width="220" alt="Install consent permissions page"> | <img src="docs/screenshots/logs.png" width="220" alt="Plugin Logs screen"> | <img src="docs/screenshots/login.png" width="220" alt="Login screen with Preview demo UI option"> |
 
 </details>
 
@@ -39,7 +39,7 @@ The project starts with a focused core, but this isn't meant to stay a narrow sl
 
 ## What you can do
 
-**Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps, and keeps a private on-device history of recent Note changes you can copy with **Copy notes** (last 100 writes; cleared with app data).
+**Your account and activity.** The Profile tab shows your signed-in account's profile summary and connection state. The Logs tab shows plugin activity and host warm-up steps.
 
 **Try plugins from the Hub.** The app doesn't ship with any plugins built in. Open the **Plugins** tab and choose **Hub** to browse what's listed on the [Aetherion Hub](https://github.com/Animesh-Varma/Aetherion-hub) (pull down or tap **Sync** to refresh the list), then open a plugin page to see what it does, who made it and what permissions it wants. Nothing is downloaded until you tap **Install** and go through the consent screens. Updates go through the same screens.
 
@@ -59,7 +59,6 @@ Your session, device keys and settings stay on your phone. There's no Aetherion 
 - **Use accounts and devices you control**, and follow the platform's terms. Those terms and the underlying protocol can change, and this is only a v0.0.1 preview.
 - **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub means the plugin was looked over for safety before listing. It is not a guarantee and does not prevent mistakes or negligence by plugin authors or users — always check the permissions a plugin requests and do your own diligence.
 - **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
-- **Optional plugin feeds:** some plugins read community feeds (for example a Last.fm fallback) that aren't official APIs and can lag or go offline; you can turn them off or limit local now-playing to selected music apps.
 
 ---
 
@@ -72,6 +71,9 @@ Planned for the next preview update — details may change:
 - More live-verified SDK protocol items from the planned list.
 - Support for different licenses on plugins.
 - Hub-owned signing and allowlist verification for plugin metadata and bundles.
+- Support for plugin-supplied custom UI widgets.
+- "What's new" notes/messages for plugin updates.
+- An IzzyOnDroid release.
 
 ---
 

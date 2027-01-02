@@ -10,6 +10,7 @@ import dagger.hilt.android.HiltAndroidApp
 import dev.animeshvarma.aetherion.crypto.LegacyWebSessionCleanup
 import dev.animeshvarma.aetherion.network.CronetTransport
 import dev.animeshvarma.aetherion.network.InstagramApiClient
+import dev.animeshvarma.aetherion.notes.LegacyNoteHistoryCleanup
 import dev.animeshvarma.aetherion.plugins.PluginAutoSync
 import dev.animeshvarma.aetherion.service.PluginSyncController
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,6 +52,7 @@ class AetherionApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         LegacyWebSessionCleanup.clearAll(this)
+        LegacyNoteHistoryCleanup.clear(this)
 
         // Seed the direct-flow session state before any Activity/ViewModel request runs.
         if (::apiClient.isInitialized) {

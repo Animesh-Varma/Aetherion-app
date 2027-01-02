@@ -3,14 +3,11 @@ package dev.animeshvarma.aetherion.plugins
 import dev.animeshvarma.aetherion.AppForegroundState
 
 import dev.animeshvarma.aetherion.notes.InstagramNotesTransport
-import dev.animeshvarma.aetherion.notes.NoteHistoryStore
 import dev.animeshvarma.aetherion.notes.NotesActionHandler
 import dev.animeshvarma.aetherion.notes.NotesClient
 import dev.animeshvarma.aetherion.notes.NotesGraphQlHttpResult
 import dev.animeshvarma.aetherion.notes.NotesGraphQlTransport
 import kotlinx.coroutines.runBlocking
-import java.io.File
-import java.nio.file.Files
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -53,7 +50,6 @@ class PluginActionDispatcherTest {
 
     private fun dispatcherWith(
         transport: FakeNotesTransport,
-        noteHistory: NoteHistoryStore? = null,
         logSink: (String) -> Unit = {}
     ): PluginActionDispatcher {
         val client = NotesClient(
@@ -62,7 +58,7 @@ class PluginActionDispatcherTest {
             selfUsernameProvider = { "synthetic_user" }
         )
         return PluginActionDispatcher(
-            handler = NotesActionHandler(client, noteHistory = noteHistory),
+            handler = NotesActionHandler(client),
             logSink = logSink,
             foregroundState = AppForegroundState(initial = true)
         )
@@ -163,45 +159,6 @@ class PluginActionDispatcherTest {
             .getValue("additional_params").jsonObject
             .getValue("note_create_params").jsonObject
         assertEquals("synthetic text", params.getValue("text").jsonPrimitive.content)
-    }
-
-    @Test
-    fun successfulPluginNoteCreateRecordsSanitizedHistoryWithActor() = runBlocking {
-        val dir = Files.createTempDirectory("note-history-dispatch").toFile()
-        val store = NoteHistoryStore(File(dir, "note_history.json"))
-        val transport = FakeNotesTransport(
-            mutableListOf(
-                reply(200, """{"data":{"xdt_create_inbox_tray_item":{"inbox_tray_item":{"inbox_tray_item_type":"note","inbox_tray_item_id":"item-synthetic-1","note_dict":{"note_id":"item-synthetic-1","text":"fresh note text","note_style":0,"audience":0,"author_id":"1001","created_at":1999913600,"expires_at":2000000000,"note_response_info":{"music_note_response_info":null}},"is_sparse_item":false},"inbox_tray_metadata":null,"success":true,"exception_message":null,"exception_cause":null}}}""")
-            )
-        )
-        val dispatcher = dispatcherWith(transport, noteHistory = store)
-        val request = parseRequest(
-            requestId = "req-history",
-            action = "notes.create",
-            actionType = "WRITE",
-            payload = JsonObject(mapOf("text" to JsonPrimitive("fresh note text")))
-        )
-        val failed = dispatcher.handle(request, approval = PluginRunApproval.None,
-            permissions = ALL_TEST_PERMISSIONS
-        )
-        assertEquals("FAILED", failed.getValue("status").jsonPrimitive.content)
-        assertEquals(0, store.load().size)
-
-        val allowed = dispatcher.handle(request, approval = PluginRunApproval(approved = true),
-            permissions = ALL_TEST_PERMISSIONS, pluginId = "euterpe"
-        )
-        assertEquals("SUCCESS", allowed.getValue("status").jsonPrimitive.content)
-        val entries = store.load()
-        assertEquals(1, entries.size)
-        assertEquals("notes.create", entries.single().action)
-        assertEquals("euterpe", entries.single().plugin)
-        assertEquals("fresh note text", entries.single().newText)
-        assertEquals(0, entries.single().noteStyle)
-        assertFalse(entries.single().hasMusic)
-        assertFalse(entries.single().hasGif)
-        assertTrue(entries.single().timestamp > 0L)
-        dir.deleteRecursively()
-        Unit
     }
 
     @Test

@@ -148,8 +148,7 @@ class PluginActionDispatcher(
                 action = action,
                 payload = request.payload,
                 approval = grant
-            ),
-            actor = pluginId
+            )
         )
         return mapResult(request.requestId, result)
     }

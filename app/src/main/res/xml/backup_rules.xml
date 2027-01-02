@@ -15,5 +15,7 @@
     <exclude domain="sharedpref" path="aetherion_scripts.xml" />
     <exclude domain="sharedpref" path="aetherion_plugins.xml" />
     <exclude domain="sharedpref" path="aetherion_plugin_secrets.xml" />
+    <exclude domain="file" path="note_history.json" />
+    <exclude domain="file" path="note_history.json.tmp" />
     <exclude domain="root" path="app_webview/" />
 </full-backup-content>
