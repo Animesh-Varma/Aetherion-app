@@ -25,7 +25,7 @@ The project starts with a focused core, but this isn't meant to stay a narrow sl
 <details>
 <summary>Screenshots</summary>
 
-| Profile (demo data) | Plugin Hub | Plugins and installed |
+| Profile | Plugin Hub | Plugins and installed |
 |---|---|---|
 | <img src="docs/screenshots/profile.png" width="220" alt="Profile screen with demo data"> | <img src="docs/screenshots/hub.png" width="220" alt="Plugin Hub list"> | <img src="docs/screenshots/installed.png" width="220" alt="Plugins screen with Add plugin button"> |
 
@@ -77,7 +77,7 @@ Planned for the next preview update — details may change:
 
 ## Contact
 
-Have something to say!
+Have something to say?
 
 Email: `animesh_varma@protonmail.com`
 
