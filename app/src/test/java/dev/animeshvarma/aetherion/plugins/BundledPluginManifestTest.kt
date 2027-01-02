@@ -30,7 +30,10 @@ class BundledPluginManifestTest {
             assertTrue("hub source", entry.manifest.source == "hub")
             assertTrue("reviewed manifest", entry.manifest.hubReviewed)
             assertEquals("custom.${entry.id}", entry.manifest.module)
-            assertEquals("0.0.1", entry.manifest.version)
+            assertEquals(
+                if (entry.id == "euterpe") "1.0.0" else "0.0.1",
+                entry.manifest.version
+            )
             assertEquals("animesh_varma@protonmail.com", entry.manifest.developerEmail)
             assertTrue("README present", entry.readme.isNotBlank())
         }

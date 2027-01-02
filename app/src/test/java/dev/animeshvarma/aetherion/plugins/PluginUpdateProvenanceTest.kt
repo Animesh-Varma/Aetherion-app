@@ -21,20 +21,20 @@ class PluginUpdateProvenanceTest {
         assertNull(persistence.hubInstalledVersionHash("euterpe"))
         assertNull(persistence.consentedVersionHash("euterpe"))
 
-        persistence.saveHubInstalled("euterpe", "0.0.1", "old-hash")
-        assertEquals("0.0.1" to "old-hash", persistence.hubInstalledVersionHash("euterpe"))
+        persistence.saveHubInstalled("euterpe", "1.0.0", "old-hash")
+        assertEquals("1.0.0" to "old-hash", persistence.hubInstalledVersionHash("euterpe"))
 
         persistence.saveConsent(
             pluginId = "euterpe",
-            version = "0.0.1",
+            version = "1.0.0",
             hash = "old-hash",
             permissions = PluginPermissions(actions = listOf("media.read", "notes.create")),
             backgroundSyncSeconds = 300
         )
-        assertEquals("0.0.1" to "old-hash", persistence.consentedVersionHash("euterpe"))
+        assertEquals("1.0.0" to "old-hash", persistence.consentedVersionHash("euterpe"))
 
-        persistence.saveHubInstalled("euterpe", "0.0.2", "new-hash")
-        assertEquals("0.0.2" to "new-hash", persistence.hubInstalledVersionHash("euterpe"))
+        persistence.saveHubInstalled("euterpe", "1.0.1", "new-hash")
+        assertEquals("1.0.1" to "new-hash", persistence.hubInstalledVersionHash("euterpe"))
 
         persistence.clearPluginState("euterpe", "custom.euterpe")
         assertNull(persistence.hubInstalledVersionHash("euterpe"))

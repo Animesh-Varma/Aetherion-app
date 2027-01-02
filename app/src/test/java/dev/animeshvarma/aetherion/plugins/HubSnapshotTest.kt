@@ -21,9 +21,12 @@ class HubSnapshotTest {
             assertTrue(entry.manifest.hubReviewed)
             assertEquals("custom.${entry.id}", entry.manifest.module)
             assertTrue("README for ${entry.id}", entry.readme.length > 100)
-            assertTrue(entry.manifest.version == "0.0.1")
         }
+        assertEquals("0.0.1", snapshot.plugins.first { it.id == "profile_viewer" }.manifest.version)
+        assertEquals("0.0.1", snapshot.plugins.first { it.id == "set_note" }.manifest.version)
         val euterpe = snapshot.plugins.first { it.id == "euterpe" }
+        assertEquals("1.0.0", euterpe.manifest.version)
+        assertTrue(euterpe.readme.contains("**Version:** `1.0.0`"))
         assertTrue("media.read" in euterpe.manifest.permissions.actions)
         assertTrue("notes.read" in euterpe.manifest.permissions.actions)
         assertEquals(300, euterpe.manifest.backgroundSyncSeconds)
@@ -42,14 +45,14 @@ class HubSnapshotTest {
     fun parseSnapshotDropsUnsafeLogoPathsAndStripsUnsafeLogoMarkup() {
         val badPath = """
             {"schema":1,"updated":"2026-12-27","plugins":[
-              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"0.0.1","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/../euterpe/logo.svg"},"readme":"x","logo":""}
+              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"1.0.0","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/../euterpe/logo.svg"},"readme":"x","logo":""}
             ]}
         """.trimIndent()
         assertEquals(0, HubSnapshotPolicy.parseSnapshot(badPath)!!.plugins.size)
 
         val badMarkup = """
             {"schema":1,"updated":"2026-12-27","plugins":[
-              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"0.0.1","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/euterpe/logo.svg"},"readme":"x","logo":"<svg><script>alert(1)</script></svg>"}
+              {"id":"euterpe","manifest":{"id":"euterpe","module":"custom.euterpe","title":"Euterpe","version":"1.0.0","publisher":"Animesh Varma","source":"hub","hub_reviewed":true,"hash":"abc","logo":"plugins/euterpe/logo.svg"},"readme":"x","logo":"<svg><script>alert(1)</script></svg>"}
             ]}
         """.trimIndent()
         val cleaned = HubSnapshotPolicy.parseSnapshot(badMarkup)!!.plugins.single()
@@ -91,7 +94,7 @@ class HubSnapshotTest {
             id = "euterpe",
             module = "custom.euterpe",
             title = "Euterpe",
-            version = "0.0.1",
+            version = "1.0.0",
             publisher = "Animesh Varma",
             source = "hub",
             hubReviewed = true,
@@ -99,7 +102,7 @@ class HubSnapshotTest {
         )
         val entry = HubIndexEntry(
             id = "euterpe",
-            version = "0.0.1",
+            version = "1.0.0",
             manifest = "plugins/euterpe/manifest.json",
             readme = "plugins/euterpe/README.md",
             hash = "abc123"

@@ -562,9 +562,9 @@ class PluginConsentStorageTest {
         val store = MemoryStore()
         val persistence = PluginPersistenceStore(store)
         val perms = PluginPermissions(actions = listOf("notes.create"), backgroundWork = true)
-        persistence.saveConsent("euterpe", "0.0.1", "hash-a", perms, 300)
-        assertTrue(persistence.hasConsent("euterpe", "0.0.1", "hash-a", perms, 300))
-        assertFalse(persistence.hasConsent("euterpe", "0.0.1", "hash-a", perms, 60))
+        persistence.saveConsent("euterpe", "1.0.0", "hash-a", perms, 300)
+        assertTrue(persistence.hasConsent("euterpe", "1.0.0", "hash-a", perms, 300))
+        assertFalse(persistence.hasConsent("euterpe", "1.0.0", "hash-a", perms, 60))
         assertEquals(300, persistence.grantedBackgroundSyncSeconds("euterpe"))
 
         persistence.setHubUpdateOptOut("euterpe", true)
@@ -592,7 +592,7 @@ class PluginConsentStorageTest {
         val perms = PluginPermissions(actions = listOf("notes.create"), backgroundWork = true)
         assertFalse(persistence.hasEnabledBackgroundAutoOptIn())
 
-        persistence.saveConsent("euterpe", "0.0.1", "hash-a", perms, 300)
+        persistence.saveConsent("euterpe", "1.0.0", "hash-a", perms, 300)
         persistence.setBackgroundAutoOptIn("euterpe", true)
         assertFalse("disabled plugin is not eligible", persistence.hasEnabledBackgroundAutoOptIn())
 
