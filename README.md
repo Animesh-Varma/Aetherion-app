@@ -1,4 +1,4 @@
-<img src="docs/logo.svg" width="72" height="72" alt="Aetherion logo">
+<a href="https://github.com/Animesh-Varma/Aetherion"><img src="docs/logo.svg" width="72" height="72" alt="Aetherion logo"></a>
 
 # AETHERION
 
@@ -7,7 +7,7 @@
 [![Version](https://img.shields.io/badge/Version-v0.0.1%20Preview-blue?style=flat-square&logo=android)](https://github.com/Animesh-Varma/Aetherion-app/releases)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)](https://github.com/Animesh-Varma/Aetherion-app/blob/master/LICENSE)
 
-Aetherion is an Android client for Instagram, built in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
+[Aetherion](https://github.com/Animesh-Varma/Aetherion) is an Android client for Instagram, built in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
 
 The project starts with a focused core, but this isn't meant to stay a narrow slice of Instagram. The app is built around a plugin runtime and SDK so more of the client can be added over time without making the core harder to trust or use.
 
@@ -73,6 +73,7 @@ Planned for the next preview update — details may change:
 - Hub-owned signing and allowlist verification for plugin metadata and bundles.
 - Support for plugin-supplied custom UI widgets.
 - "What's new" notes/messages for plugin updates.
+- App version check for plugins.
 - An IzzyOnDroid release.
 
 ---
