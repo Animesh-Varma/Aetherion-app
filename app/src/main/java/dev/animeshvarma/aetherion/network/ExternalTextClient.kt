@@ -1,7 +1,6 @@
 package dev.animeshvarma.aetherion.network
 
 import kotlinx.coroutines.CancellationException
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class ExternalTextResult(
     val ok: Boolean,
@@ -10,22 +9,22 @@ data class ExternalTextResult(
 )
 
 /**
- * Small allowlisted external plain-text/XML client for plugins (e.g. public Last.fm RSS feeds).
- * Never logs URLs, query strings, credentials or response bodies; redirects and plain HTTP are
- * refused and responses are capped.
+ * Small exact-host plain-text/XML client for plugins (e.g. public Last.fm RSS feeds). Never logs
+ * URLs, query strings, credentials or response bodies; redirects, plain HTTP, non-default ports
+ * and host mismatches are refused and responses are capped. Plugins pass their granted exact
+ * hosts per request; no global allowlist is baked in.
  */
 class ExternalTextClient(
     private val transport: ExternalJsonTransport,
-    private val allowedHosts: Set<String> = DEFAULT_ALLOWED_HOSTS
+    private val allowedHosts: Set<String> = emptySet()
 ) {
-    suspend fun getText(rawUrl: String): ExternalTextResult {
-        val trimmed = rawUrl.trim()
-        val url = trimmed.toHttpUrlOrNull() ?: return failure(INVALID_URL)
-        if (url.scheme != "https" || url.host.lowercase() !in allowedHosts) {
-            return failure(NOT_ALLOWED)
-        }
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
-            return failure(NOT_ALLOWED)
+    suspend fun getText(
+        rawUrl: String,
+        allowedHosts: Set<String> = this.allowedHosts
+    ): ExternalTextResult {
+        val (url, error) = ExternalUrlPolicy.validate(rawUrl, allowedHosts)
+        if (url == null) {
+            return failure(error ?: INVALID_URL)
         }
         val response = try {
             transport.get(url.toString())
@@ -54,6 +53,5 @@ class ExternalTextClient(
         const val REQUEST_FAILED = "External request failed."
         const val RESPONSE_TOO_LARGE = "External response was too large."
         const val INVALID_RESPONSE = "External response was empty."
-        val DEFAULT_ALLOWED_HOSTS = setOf("lfm.xiffy.nl")
     }
 }

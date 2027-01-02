@@ -332,15 +332,21 @@ class PluginPersistenceStore(
         hash: String,
         permissions: PluginPermissions,
         backgroundSyncSeconds: Int
-    ): Boolean = store.getString(PluginPersistenceCodec.consentKey(pluginId)) ==
-        consentSignature(version, hash, permissions, backgroundSyncSeconds)
+    ): Boolean {
+        val normalized = permissions.normalizedOrNull() ?: return false
+        return store.getString(PluginPersistenceCodec.consentKey(pluginId)) ==
+            consentSignature(version, hash, normalized, backgroundSyncSeconds)
+    }
 
     fun consentSignature(
         version: String,
         hash: String,
         permissions: PluginPermissions,
         backgroundSyncSeconds: Int
-    ): String = "$version|$hash|${permissions.signature()}|$backgroundSyncSeconds"
+    ): String {
+        val normalized = permissions.normalizedOrNull() ?: return "invalid"
+        return "$version|$hash|${normalized.signature()}|$backgroundSyncSeconds"
+    }
 
     fun saveConsent(
         pluginId: String,
@@ -349,13 +355,14 @@ class PluginPersistenceStore(
         permissions: PluginPermissions,
         backgroundSyncSeconds: Int
     ) {
+        val normalized = permissions.normalizedOrNull() ?: return
         store.putString(
             PluginPersistenceCodec.consentKey(pluginId),
-            consentSignature(version, hash, permissions, backgroundSyncSeconds)
+            consentSignature(version, hash, normalized, backgroundSyncSeconds)
         )
         store.putString(
             PluginPersistenceCodec.grantedPermissionsKey(pluginId),
-            PluginJson.json.encodeToString(PluginPermissions.serializer(), permissions)
+            PluginJson.json.encodeToString(PluginPermissions.serializer(), normalized)
         )
         store.putString(
             PluginPersistenceCodec.grantedSyncSecondsKey(pluginId),
@@ -377,7 +384,7 @@ class PluginPersistenceStore(
         val raw = store.getString(PluginPersistenceCodec.grantedPermissionsKey(pluginId))
             ?: return null
         return runCatching {
-            PluginJson.json.decodeFromString(PluginPermissions.serializer(), raw)
+            PluginJson.json.decodeFromString(PluginPermissions.serializer(), raw).normalizedOrNull()
         }.getOrNull()
     }
 

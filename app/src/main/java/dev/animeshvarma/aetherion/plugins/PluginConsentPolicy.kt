@@ -15,9 +15,12 @@ object PluginConsentPolicy {
         grant: UnofficialConsentSnapshot?,
         currentHash: String,
         currentPermissions: PluginPermissions
-    ): Boolean = grant != null &&
-        grant.hash == currentHash &&
-        grant.permissions.signature() == currentPermissions.signature()
+    ): Boolean {
+        if (grant == null) return false
+        val granted = grant.permissions.normalizedOrNull() ?: return false
+        val current = currentPermissions.normalizedOrNull() ?: return false
+        return grant.hash == currentHash && granted.signature() == current.signature()
+    }
 
     fun unofficialConsentRequired(
         grant: UnofficialConsentSnapshot?,
@@ -28,7 +31,12 @@ object PluginConsentPolicy {
     fun unofficialExpanded(
         grant: UnofficialConsentSnapshot?,
         currentPermissions: PluginPermissions
-    ): Boolean = grant != null && currentPermissions.expandedFrom(grant.permissions)
+    ): Boolean {
+        if (grant == null) return false
+        val granted = grant.permissions.normalizedOrNull() ?: return true
+        val current = currentPermissions.normalizedOrNull() ?: return true
+        return current.expandedFrom(granted)
+    }
 
     /**
      * Per-plugin Hub opt-out only skips repeat consent for an already-consented Hub plugin whose
@@ -43,8 +51,10 @@ object PluginConsentPolicy {
         previousBackgroundSyncSeconds: Int? = null,
         currentBackgroundSyncSeconds: Int = 0
     ): Boolean {
+        val current = currentPermissions.normalizedOrNull() ?: return true
         if (previouslyGranted != null) {
-            if (currentPermissions.expandedFrom(previouslyGranted)) return true
+            val previous = previouslyGranted.normalizedOrNull() ?: return true
+            if (current.expandedFrom(previous)) return true
             if (previousBackgroundSyncSeconds != currentBackgroundSyncSeconds) return true
         }
         if (optOut && previouslyGranted != null) {

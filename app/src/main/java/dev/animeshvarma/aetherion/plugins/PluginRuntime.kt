@@ -87,7 +87,9 @@ object PluginRuntime {
             val perms = root["declared_permissions"] as? kotlinx.serialization.json.JsonObject
                 ?: return PluginInspectionOutcome(permissions = PluginPermissions())
             val decoded = PluginJson.json.decodeFromJsonElement(PluginPermissions.serializer(), perms)
-            PluginInspectionOutcome(permissions = decoded)
+            val normalized = decoded.normalizedOrNull()
+                ?: return PluginInspectionOutcome(error = "Plugin permissions are invalid.")
+            PluginInspectionOutcome(permissions = normalized)
         }.getOrElse {
             PluginInspectionOutcome(error = "Plugin inspection returned an unreadable result.")
         }

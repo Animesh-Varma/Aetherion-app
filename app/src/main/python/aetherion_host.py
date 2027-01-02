@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from aetherion import AetherionSDK, sandbox
 from aetherion.core.transport import BaseTransport
+from aetherion.plugin_tools import normalize_action_scopes, normalize_network_domains
 
 PLUGIN_PACKAGE = "plugins"
 CUSTOM_PREFIX = "custom."
@@ -91,8 +92,13 @@ def _normalize_permissions(raw: Any) -> Dict[str, Any]:
     if not isinstance(no_step, bool):
         raise ValueError("PLUGIN_PERMISSIONS.no_step must be a bool")
     return {
-        "actions": string_list("actions"),
-        "network_domains": [item.lower() for item in string_list("network_domains")],
+        "actions": normalize_action_scopes(
+            raw.get("actions", []), field="PLUGIN_PERMISSIONS.actions"
+        ),
+        "network_domains": normalize_network_domains(
+            raw.get("network_domains", []),
+            field="PLUGIN_PERMISSIONS.network_domains",
+        ),
         "storage": storage,
         "secrets": string_list("secrets"),
         "background_work": background_work,

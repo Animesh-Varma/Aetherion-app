@@ -171,6 +171,8 @@ object HubSnapshotPolicy {
     internal fun sanitizeSnapshot(snapshot: HubSnapshot): HubSnapshot? {
         if (snapshot.schema != 1) return null
         val entries = snapshot.plugins.mapNotNull { entry ->
+            val normalizedPermissions = entry.manifest.permissions.normalizedOrNull()
+                ?: return@mapNotNull null
             if (entry.manifest.logo.isNotBlank() &&
                 !safeLogoPath(entry.id, entry.manifest.logo)
             ) {
@@ -181,7 +183,10 @@ object HubSnapshotPolicy {
             } else {
                 sanitizeLogoSvg(entry.logo).orEmpty()
             }
-            entry.copy(logo = logo)
+            entry.copy(
+                manifest = entry.manifest.copy(permissions = normalizedPermissions),
+                logo = logo
+            )
         }
         return snapshot.copy(plugins = entries)
     }
@@ -306,9 +311,11 @@ class CachedPluginHubRepository internal constructor(
             if (!HubSnapshotPolicy.safeManifestPath(item.manifest)) continue
             if (item.readme.isNotBlank() && !HubSnapshotPolicy.safeReadmePath(item.readme)) continue
             val manifestText = fetcher.get(BASE_URL + item.manifest) ?: continue
-            val manifest = runCatching {
+            val decodedManifest = runCatching {
                 PluginJson.json.decodeFromString(PluginManifest.serializer(), manifestText)
             }.getOrNull() ?: continue
+            val normalizedPermissions = decodedManifest.permissions.normalizedOrNull() ?: continue
+            val manifest = decodedManifest.copy(permissions = normalizedPermissions)
             if (!HubSnapshotPolicy.isUsableEntry(item, manifest)) continue
             if (manifest.logo.isNotBlank() &&
                 !HubSnapshotPolicy.safeLogoPath(item.id, manifest.logo)

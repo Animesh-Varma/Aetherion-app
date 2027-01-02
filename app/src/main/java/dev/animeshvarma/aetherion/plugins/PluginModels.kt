@@ -11,6 +11,87 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.Locale
+
+/** Canonical validation for declared permission scopes and exact HTTPS network hosts. */
+object PluginPermissionPolicy {
+    val ALLOWED_ACTION_SCOPES: Set<String> = setOf(
+        "profile.read",
+        "media.read",
+        "notes.read",
+        "notes.create",
+        "notes.delete"
+    )
+    private val HOSTNAME_LABEL = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+    fun normalizeDomain(raw: String, field: String = "network_domains"): String {
+        if (raw.isEmpty()) {
+            throw IllegalArgumentException("$field entry must not be empty; expected an exact hostname")
+        }
+        if (raw != raw.trim() || raw.any { it.isWhitespace() }) {
+            throw IllegalArgumentException("$field entry must not contain whitespace; expected an exact hostname: '$raw'")
+        }
+        val lower = raw.lowercase(Locale.ROOT)
+        if (listOf("://", "/", "@", ":", "*", "?", "#").any { it in lower }) {
+            throw IllegalArgumentException(
+                "$field entry must be an exact hostname without scheme, path, port, userinfo, or wildcard: '$raw'"
+            )
+        }
+        if (lower.startsWith(".") || lower.endsWith(".") || ".." in lower) {
+            throw IllegalArgumentException(
+                "$field entry is not a valid exact hostname (leading/trailing dot or empty label): '$raw'"
+            )
+        }
+        if (lower.length > 253) {
+            throw IllegalArgumentException("$field entry is not a valid exact hostname (too long): '$raw'")
+        }
+        val labels = lower.split(".")
+        if (labels.size < 2) {
+            throw IllegalArgumentException("$field entry must be a multi-label hostname: '$raw'")
+        }
+        if (labels.any { !HOSTNAME_LABEL.matches(it) }) {
+            throw IllegalArgumentException("$field entry has an invalid hostname label: '$raw'")
+        }
+        if (labels.last().all { it.isDigit() }) {
+            throw IllegalArgumentException("$field entry must be a hostname, not an IP address: '$raw'")
+        }
+        return lower
+    }
+
+    fun normalizeDomains(raw: List<String>, field: String = "network_domains"): List<String> {
+        val result = LinkedHashSet<String>()
+        for (item in raw) result += normalizeDomain(item, field)
+        return result.toList()
+    }
+
+    fun normalizeActions(raw: List<String>, field: String = "actions"): List<String> {
+        val result = LinkedHashSet<String>()
+        for (item in raw) {
+            if (item.isEmpty()) {
+                throw IllegalArgumentException("$field entry must not be empty")
+            }
+            if (item != item.trim() || item.any { it.isWhitespace() }) {
+                throw IllegalArgumentException("$field entry must not contain whitespace: '$item'")
+            }
+            val lower = item.lowercase(Locale.ROOT)
+            if (lower !in ALLOWED_ACTION_SCOPES) {
+                throw IllegalArgumentException(
+                    "$field entry is not a supported permission scope: '$item' " +
+                        "(expected one of: ${ALLOWED_ACTION_SCOPES.sorted().joinToString(", ")})"
+                )
+            }
+            result += lower
+        }
+        return result.toList()
+    }
+
+    fun normalized(permissions: PluginPermissions): PluginPermissions? = runCatching {
+        permissions.copy(
+            actions = normalizeActions(permissions.actions),
+            networkDomains = normalizeDomains(permissions.networkDomains)
+        )
+    }.getOrNull()
+}
 
 @Serializable
 data class PluginPermissions(
@@ -21,29 +102,54 @@ data class PluginPermissions(
     @SerialName("background_work") val backgroundWork: Boolean = false,
     @SerialName("no_step") val noStep: Boolean = false
 ) {
-    fun signature(): String = buildString {
-        append(actions.map { it.lowercase() }.distinct().sorted().joinToString(","))
-        append('|')
-        append(networkDomains.map { it.lowercase() }.distinct().sorted().joinToString(","))
-        append('|')
-        append(storage)
-        append('|')
-        append(secrets.distinct().sorted().joinToString(","))
-        append('|')
-        append(backgroundWork)
-        append('|')
-        append(noStep)
+    fun normalizedOrNull(): PluginPermissions? = PluginPermissionPolicy.normalized(this)
+
+    fun isValid(): Boolean = normalizedOrNull() != null
+
+    fun signature(): String {
+        val normalized = normalizedOrNull()
+        if (normalized == null) {
+            return "invalid|" + buildString {
+                append(actions.joinToString(",") { it.lowercase(Locale.ROOT) })
+                append('|')
+                append(networkDomains.joinToString(",") { it.lowercase(Locale.ROOT) })
+                append('|')
+                append(storage)
+                append('|')
+                append(secrets.distinct().sorted().joinToString(","))
+                append('|')
+                append(backgroundWork)
+                append('|')
+                append(noStep)
+            }
+        }
+        return buildString {
+            append(normalized.actions.distinct().sorted().joinToString(","))
+            append('|')
+            append(normalized.networkDomains.distinct().sorted().joinToString(","))
+            append('|')
+            append(normalized.storage)
+            append('|')
+            append(normalized.secrets.distinct().sorted().joinToString(","))
+            append('|')
+            append(normalized.backgroundWork)
+            append('|')
+            append(normalized.noStep)
+        }
     }
 
     fun expandedFrom(previous: PluginPermissions): Boolean {
-        val oldActions = previous.actions.map { it.lowercase() }.toSet()
-        val oldDomains = previous.networkDomains.map { it.lowercase() }.toSet()
-        val oldSecrets = previous.secrets.toSet()
-        return actions.any { it.lowercase() !in oldActions } ||
-            networkDomains.any { it.lowercase() !in oldDomains } ||
-            secrets.any { it !in oldSecrets } ||
-            (storage && !previous.storage) ||
-            (backgroundWork && !previous.backgroundWork)
+        val currentNormalized = normalizedOrNull() ?: return true
+        val previousNormalized = previous.normalizedOrNull() ?: return true
+        val oldActions = previousNormalized.actions.toSet()
+        val oldDomains = previousNormalized.networkDomains.toSet()
+        val oldSecrets = previousNormalized.secrets.toSet()
+        return currentNormalized.actions.any { it !in oldActions } ||
+            currentNormalized.networkDomains.any { it !in oldDomains } ||
+            currentNormalized.secrets.any { it !in oldSecrets } ||
+            (currentNormalized.storage && !previousNormalized.storage) ||
+            (currentNormalized.backgroundWork && !previousNormalized.backgroundWork) ||
+            (currentNormalized.noStep && !previousNormalized.noStep)
     }
 }
 
@@ -195,16 +301,32 @@ object PluginJson {
         val byModule = LinkedHashMap<String, DiscoveredPlugin>()
         for (item in decoded) {
             if (!modulePattern.matches(item.module)) continue
-            byModule.putIfAbsent(item.module, item)
+            val normalizedPermissions = if (item.declaredPermissions != null) {
+                item.declaredPermissions.normalizedOrNull() ?: continue
+            } else {
+                null
+            }
+            byModule.putIfAbsent(item.module, item.copy(declaredPermissions = normalizedPermissions))
         }
         return byModule.values.toList()
     }
 
-    fun parseManifestFile(raw: String): PluginManifestFile =
-        json.decodeFromString(PluginManifestFile.serializer(), raw)
+    private fun normalizedManifest(manifest: PluginManifest): PluginManifest {
+        val normalized = manifest.permissions.normalizedOrNull()
+            ?: throw IllegalArgumentException(
+                "Plugin manifest permissions are invalid: network_domains must be exact " +
+                    "hostnames and actions must be supported permission scopes."
+            )
+        return manifest.copy(permissions = normalized)
+    }
+
+    fun parseManifestFile(raw: String): PluginManifestFile {
+        val parsed = json.decodeFromString(PluginManifestFile.serializer(), raw)
+        return parsed.copy(plugins = parsed.plugins.map(::normalizedManifest))
+    }
 
     fun parseManifest(raw: String): PluginManifest =
-        json.decodeFromString(PluginManifest.serializer(), raw)
+        normalizedManifest(json.decodeFromString(PluginManifest.serializer(), raw))
 
     fun parseUiSchema(raw: String): PluginUiSchema =
         json.decodeFromString(PluginUiSchema.serializer(), raw)

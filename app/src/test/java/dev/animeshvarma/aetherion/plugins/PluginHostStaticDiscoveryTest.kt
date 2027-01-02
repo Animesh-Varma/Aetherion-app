@@ -120,6 +120,107 @@ class PluginHostStaticDiscoveryTest {
     }
 
     @Test
+    fun hostNormalizesExactHostsAndRejectsMalformedDomainsAndScopes() {
+        val root = pythonRoot()
+        assumeTrue("No app python source found", root != null)
+        assumeTrue("No python3 available for host static test", pythonAvailable())
+        val temp = Files.createTempDirectory("aetherion-host-domains").toFile()
+        try {
+            fun pluginFile(name: String, actions: String, domains: String): File {
+                val file = File(temp, name)
+                file.writeText(
+                    """
+                    PLUGIN_PERMISSIONS = {
+                        "actions": $actions,
+                        "network_domains": $domains,
+                        "storage": False,
+                        "secrets": [],
+                        "background_work": False,
+                    }
+                    def build_ui():
+                        return {"plugin_title": "x", "plugin_description": "", "settings": {}}
+                    def run(sdk, options, log=None):
+                        return {"ok": True}
+                    """.trimIndent()
+                )
+                return file
+            }
+            val valid = pluginFile(
+                "valid.py",
+                """["PROFILE.READ", "profile.read"]""",
+                """["API.Example.com", "api.example.com", "lfm.xiffy.nl"]"""
+            )
+            val invalidFiles = listOf(
+                "wildcard.py" to pluginFile(
+                    "wildcard.py", """["profile.read"]""", """["*.example.com"]"""
+                ),
+                "scheme.py" to pluginFile(
+                    "scheme.py", """["profile.read"]""", """["https://example.com"]"""
+                ),
+                "path.py" to pluginFile(
+                    "path.py", """["profile.read"]""", """["example.com/path"]"""
+                ),
+                "port.py" to pluginFile(
+                    "port.py", """["profile.read"]""", """["example.com:443"]"""
+                ),
+                "userinfo.py" to pluginFile(
+                    "userinfo.py", """["profile.read"]""", """["user@example.com"]"""
+                ),
+                "dot.py" to pluginFile(
+                    "dot.py", """["profile.read"]""", """["example.com."]"""
+                ),
+                "empty.py" to pluginFile(
+                    "empty.py", """["profile.read"]""", """[""]"""
+                ),
+                "scope.py" to pluginFile(
+                    "scope.py", """["notes.unknown"]""", """[]"""
+                )
+            )
+            val script = """
+                import json, sys
+                sys.dont_write_bytecode = True
+                import aetherion_host as host
+                host.configure(sys.argv[1])
+                out = {
+                    "valid": json.loads(host.inspect_plugin_file(sys.argv[2])),
+                    "invalid": [json.loads(host.inspect_plugin_file(p)) for p in sys.argv[3:]],
+                }
+                print(json.dumps(out))
+            """.trimIndent()
+            val process = ProcessBuilder(
+                listOf("python3", "-c", script, temp.absolutePath, valid.absolutePath) +
+                    invalidFiles.map { it.second.absolutePath }
+            )
+                .redirectErrorStream(true)
+                .apply {
+                    environment()["PYTHONPATH"] = root!!.absolutePath
+                    environment()["PYTHONDONTWRITEBYTECODE"] = "1"
+                }
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            assertTrue("python host failed: $output", process.waitFor() == 0)
+            assertTrue("valid permissions accepted", output.contains("\"ok\": true"))
+            assertTrue("actions normalized/deduped", output.contains("\"actions\": [\"profile.read\"]"))
+            assertTrue(
+                "domains normalized/deduped",
+                output.contains("\"network_domains\": [\"api.example.com\", \"lfm.xiffy.nl\"]")
+            )
+            invalidFiles.forEach { (name, file) ->
+                val escaped = file.absolutePath
+                assertFalse("path must not leak for $name", output.contains(escaped))
+            }
+            val okFalseCount = Regex("\"ok\": false").findAll(output).count()
+            assertEquals(invalidFiles.size, okFalseCount)
+            assertTrue(output.contains("PLUGIN_PERMISSIONS.network_domains"))
+            assertTrue(output.contains("PLUGIN_PERMISSIONS.actions"))
+            assertTrue(output.contains("exact hostname") || output.contains("hostname"))
+            assertTrue(output.contains("supported permission scope"))
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    @Test
     fun hostCachesPluginModuleStateAcrossCallsAndClearsOnForget() {
         val root = pythonRoot()
         assumeTrue("No app python source found", root != null)

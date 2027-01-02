@@ -5,10 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class ExternalJsonHttpResponse(
@@ -62,24 +64,46 @@ data class ExternalJsonResult(
 )
 
 /**
- * Small allowlisted external JSON client for plugins. Never logs URLs, query strings, API keys
- * or response bodies; redirects and plain HTTP are refused.
+ * Exact-host URL validation shared by plugin external clients. Only HTTPS on the default port
+ * 443, no userinfo, and an exact lowercase host match are accepted. Redirects are refused by
+ * the transport and non-2xx responses are rejected by the callers.
+ */
+internal object ExternalUrlPolicy {
+    fun validate(rawUrl: String, allowedHosts: Set<String>): Pair<HttpUrl?, String?> {
+        val url = rawUrl.trim().toHttpUrlOrNull() ?: return null to "Invalid URL."
+        if (url.scheme != "https" || url.port != 443) {
+            return null to "URL is not allowed."
+        }
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
+            return null to "URL is not allowed."
+        }
+        val normalizedAllowed = allowedHosts.map { it.lowercase(Locale.ROOT) }.toSet()
+        val host = url.host.lowercase(Locale.ROOT)
+        if (host !in normalizedAllowed) {
+            return null to "URL is not allowed."
+        }
+        return url to null
+    }
+}
+
+/**
+ * Small host-allowlisted external JSON client for plugins. Never logs URLs, query strings, API
+ * keys or response bodies; redirects, plain HTTP, non-default ports and host mismatches are
+ * refused. Plugins pass their granted exact hosts per request; no global allowlist is baked in.
  */
 class ExternalJsonClient(
     private val transport: ExternalJsonTransport,
-    private val allowedHosts: Set<String> = DEFAULT_ALLOWED_HOSTS
+    private val allowedHosts: Set<String> = emptySet()
 ) {
     private val json = Json
 
-    suspend fun getJson(rawUrl: String): ExternalJsonResult {
-        val trimmed = rawUrl.trim()
-        val url = trimmed.toHttpUrlOrNull()
-            ?: return failure(INVALID_URL)
-        if (url.scheme != "https" || url.host.lowercase() !in allowedHosts) {
-            return failure(NOT_ALLOWED)
-        }
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
-            return failure(NOT_ALLOWED)
+    suspend fun getJson(
+        rawUrl: String,
+        allowedHosts: Set<String> = this.allowedHosts
+    ): ExternalJsonResult {
+        val (url, error) = ExternalUrlPolicy.validate(rawUrl, allowedHosts)
+        if (url == null) {
+            return failure(error ?: INVALID_URL)
         }
         val response = try {
             transport.get(url.toString())
@@ -112,6 +136,5 @@ class ExternalJsonClient(
         const val REQUEST_FAILED = "External request failed."
         const val RESPONSE_TOO_LARGE = "External response was too large."
         const val INVALID_RESPONSE = "External response was not valid JSON."
-        val DEFAULT_ALLOWED_HOSTS = setOf("ws.audioscrobbler.com")
     }
 }

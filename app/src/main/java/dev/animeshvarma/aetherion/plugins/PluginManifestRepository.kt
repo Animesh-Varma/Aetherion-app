@@ -219,7 +219,7 @@ class PluginManifestRepository(
         confirmRun = true,
         confirmTitle = "Run ${staged.stem}?",
         confirmMessage = "This unofficial plugin runs in-process with app permissions.",
-        permissions = permissions,
+        permissions = permissions.normalizedOrNull() ?: PluginPermissions(),
         backgroundSyncSeconds = 0
     )
 
@@ -243,7 +243,7 @@ class PluginManifestRepository(
         confirmRun = confirmRun,
         confirmTitle = confirmTitle,
         confirmMessage = confirmMessage,
-        permissions = permissions,
+        permissions = permissions.normalizedOrNull() ?: PluginPermissions(),
         backgroundSyncSeconds = backgroundSyncSeconds.coerceAtLeast(0)
     )
 
@@ -261,6 +261,7 @@ class PluginManifestRepository(
             if (manifest.title.isBlank() || manifest.version.isBlank()) return false
             if (manifest.publisher.isBlank()) return false
             if (manifest.hash.isBlank()) return false
+            if (!manifest.permissions.isValid()) return false
             return true
         }
 

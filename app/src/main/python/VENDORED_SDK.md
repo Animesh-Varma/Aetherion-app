@@ -3,7 +3,7 @@
 This app bundles a snapshot of `Aetherion-SDK` for the Plugins UI and native action contract.
 
 - Source repository: `Animesh-Varma/Aetherion-SDK`
-- Pinned commit: `a47b519`
+- Pinned commit: `5143206`
 - Synced files:
   - `app/src/main/python/aetherion/**` (Python package, excluding `__pycache__`)
   - `app/src/main/python/plugins/__init__.py` package marker only; Hub plugins are

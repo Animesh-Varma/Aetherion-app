@@ -4,8 +4,8 @@
 
 **Open-source, local-first Instagram client for Android.**
 
-![Version](https://img.shields.io/badge/Version-v0.0.1%20Preview-blue?style=flat-square&logo=android)
-![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)
+[![Version](https://img.shields.io/badge/Version-v0.0.1%20Preview-blue?style=flat-square&logo=android)](https://github.com/Animesh-Varma/Aetherion-app/releases)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-green.svg?style=flat-square)](https://github.com/Animesh-Varma/Aetherion-app/blob/master/LICENSE)
 
 Aetherion is an Android client for Instagram, built in the open. It talks to Instagram straight from your phone and keeps your session on the device — there's no cloud backend, no relay server, and no separate account to create.
 
@@ -60,6 +60,18 @@ Your session, device keys and settings stay on your phone. There's no Aetherion 
 - **Only install plugins you trust.** Plugins run inside the app in a restricted Python environment, not as a separate isolated process. Each plugin is held to the permissions and bundle hash you agreed to at install time, but **Reviewed** on the Hub means the plugin was looked over for safety before listing. It is not a guarantee and does not prevent mistakes or negligence by plugin authors or users — always check the permissions a plugin requests and do your own diligence.
 - **Background auto-sync is experimental.** It needs a separate opt-in, shows a notification while it runs, and is still subject to Android's battery and background limits.
 - **Optional plugin feeds:** some plugins read community feeds (for example a Last.fm fallback) that aren't official APIs and can lag or go offline; you can turn them off or limit local now-playing to selected music apps.
+
+---
+
+## Coming in the next version
+
+Planned for the next preview update — details may change:
+
+- Two-factor authentication (2FA) account sign-in support.
+- A dynamic native warm-up engine with configurable warm-up steps and per-action compatibility rules.
+- More live-verified SDK protocol items from the planned list.
+- Support for different licenses on plugins.
+- Hub-owned signing and allowlist verification for plugin metadata and bundles.
 
 ---
 

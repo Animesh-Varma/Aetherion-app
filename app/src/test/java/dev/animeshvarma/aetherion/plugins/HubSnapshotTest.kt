@@ -57,6 +57,22 @@ class HubSnapshotTest {
     }
 
     @Test
+    fun parseSnapshotDropsEntriesWithInvalidPermissionScopesOrHosts() {
+        val raw = """
+            {"schema":1,"updated":"2026-12-27","plugins":[
+              {"id":"wild","manifest":{"id":"wild","module":"custom.wild","title":"Wild","version":"0.0.1","publisher":"Publisher","source":"hub","hub_reviewed":true,"hash":"abc","permissions":{"actions":["profile.read"],"network_domains":["*.example.com"]}},"readme":"x","logo":""},
+              {"id":"badscope","manifest":{"id":"badscope","module":"custom.badscope","title":"Bad","version":"0.0.1","publisher":"Publisher","source":"hub","hub_reviewed":true,"hash":"abc","permissions":{"actions":["notes.unknown"],"network_domains":[]}},"readme":"x","logo":""},
+              {"id":"good","manifest":{"id":"good","module":"custom.good","title":"Good","version":"0.0.1","publisher":"Publisher","source":"hub","hub_reviewed":true,"hash":"abc","permissions":{"actions":["PROFILE.READ"],"network_domains":["API.Example.com"]}},"readme":"x","logo":""}
+            ]}
+        """.trimIndent()
+        val snapshot = HubSnapshotPolicy.parseSnapshot(raw)
+        assertNotNull(snapshot)
+        assertEquals(listOf("good"), snapshot!!.plugins.map { it.id })
+        assertEquals(listOf("profile.read"), snapshot.plugins.single().manifest.permissions.actions)
+        assertEquals(listOf("api.example.com"), snapshot.plugins.single().manifest.permissions.networkDomains)
+    }
+
+    @Test
     fun hubSyncPathsRestrictToPluginFoldersAndRejectTraversal() {
         assertTrue(HubSnapshotPolicy.safeManifestPath("plugins/euterpe/manifest.json"))
         assertTrue(HubSnapshotPolicy.safeReadmePath("plugins/euterpe/README.md"))

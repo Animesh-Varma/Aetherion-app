@@ -34,11 +34,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * Host-side dispatcher for SDK action envelopes arriving from an app-hosted plugin.
  *
- * Classification and approval requirements are authoritative here and in [NotesActionRegistry],
- * never from the plugin-supplied `action_type`. Profile reads are read-only; Notes writes need a
- * fresh explicit [PluginRunApproval] for this run and no grant is persisted. Logging actions are
- * acknowledged locally and sanitized. Approved note creates first run the injected read-only
- * composer preload activity and report it to the Activity panel.
+ * Every envelope is authorized here, including envelopes sent by plugin Python code through the
+ * SDK transport directly; the plugin-supplied `action_type` is never trusted for classification
+ * or approval. [NotesActionRegistry] is authoritative for Notes read/write classes. Profile and
+ * media reads are read-only; Notes writes need a fresh explicit [PluginRunApproval] for this run
+ * and no grant is persisted. Network actions are allowed only for the calling plugin's granted
+ * exact hosts. `misc.log_info`/`misc.log_error` are intentionally local-only sanitized logging
+ * actions that need no declared scope (but still respect the foreground gate). Any other action
+ * is rejected as unsupported. Approved note creates first run the injected read-only composer
+ * preload activity and report it to the Activity panel.
  */
 class PluginActionDispatcher(
     private val handler: NotesActionHandler,
@@ -68,7 +72,7 @@ class PluginActionDispatcher(
         if (!permissions.backgroundWork && !foregroundState.isForeground()) {
             return PluginJson.failedResponse(request.requestId, FOREGROUND_ONLY_MESSAGE)
         }
-        if (action == ACTION_LOG_INFO || action == ACTION_LOG_ERROR) {
+        if (action in LOCAL_LOG_ACTIONS) {
             val raw = (request.payload["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val safe = PluginLogSanitizer.sanitize(raw)
             if (safe.isNotBlank()) {
@@ -94,10 +98,10 @@ class PluginActionDispatcher(
             return handleFindMusic(request)
         }
         if (action == ACTION_NET_GET_JSON) {
-            return handleNetGetJson(request)
+            return handleNetGetJson(request, permissions)
         }
         if (action == ACTION_NET_GET_TEXT) {
-            return handleNetGetText(request)
+            return handleNetGetText(request, permissions)
         }
         if (action == ACTION_MEDIA_NOW_PLAYING) {
             return handleMediaNowPlaying(request)
@@ -224,15 +228,20 @@ class PluginActionDispatcher(
         )
     }
 
-    private suspend fun handleNetGetJson(request: PluginActionRequest): JsonObject {
+    private suspend fun handleNetGetJson(
+        request: PluginActionRequest,
+        permissions: PluginPermissions
+    ): JsonObject {
         val client = externalJsonClient
             ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+        val allowedHosts = normalizedNetworkHosts(permissions)
+            ?: return PluginJson.failedResponse(request.requestId, ACTION_NOT_PERMITTED_MESSAGE)
         val urlPrimitive = request.payload["url"] as? JsonPrimitive
         val url = urlPrimitive
             ?.takeIf { it !is JsonNull && it.isString }
             ?.contentOrNull
             .orEmpty()
-        val result = client.getJson(url)
+        val result = client.getJson(url, allowedHosts)
         return if (result.ok && result.json != null) {
             PluginJson.successResponse(
                 request.requestId,
@@ -279,15 +288,20 @@ class PluginActionDispatcher(
         )
     }
 
-    private suspend fun handleNetGetText(request: PluginActionRequest): JsonObject {
+    private suspend fun handleNetGetText(
+        request: PluginActionRequest,
+        permissions: PluginPermissions
+    ): JsonObject {
         val client = externalTextClient
             ?: return PluginJson.failedResponse(request.requestId, UNSUPPORTED_ACTION_MESSAGE)
+        val allowedHosts = normalizedNetworkHosts(permissions)
+            ?: return PluginJson.failedResponse(request.requestId, ACTION_NOT_PERMITTED_MESSAGE)
         val urlPrimitive = request.payload["url"] as? JsonPrimitive
         val url = urlPrimitive
             ?.takeIf { it !is JsonNull && it.isString }
             ?.contentOrNull
             .orEmpty()
-        val result = client.getText(url)
+        val result = client.getText(url, allowedHosts)
         return if (result.ok && result.text != null) {
             PluginJson.successResponse(
                 request.requestId,
@@ -301,24 +315,30 @@ class PluginActionDispatcher(
         }
     }
 
+    private fun normalizedNetworkHosts(permissions: PluginPermissions): Set<String>? =
+        permissions.normalizedOrNull()?.networkDomains?.toSet()
+
     private fun isActionPermitted(
         action: String,
         payload: JsonObject,
         permissions: PluginPermissions
     ): Boolean {
-        if (action == ACTION_MEMORY_SAVE || action == ACTION_MEMORY_RETRIEVE) {
-            return permissions.storage
-        }
+        val normalized = permissions.normalizedOrNull() ?: return false
         if (action == ACTION_NET_GET_JSON || action == ACTION_NET_GET_TEXT) {
+            val allowedHosts = normalized.networkDomains.toSet()
             val url = (payload["url"] as? JsonPrimitive)
                 ?.takeIf { it !is JsonNull && it.isString }
                 ?.contentOrNull
                 .orEmpty()
                 .trim()
             val parsed = url.toHttpUrlOrNull() ?: return false
-            if (parsed.scheme != "https") return false
+            if (parsed.scheme != "https" || parsed.port != 443) return false
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
             val host = parsed.host.lowercase()
-            return permissions.networkDomains.any { it.trim().lowercase() == host }
+            return host in allowedHosts
+        }
+        if (action == ACTION_MEMORY_SAVE || action == ACTION_MEMORY_RETRIEVE) {
+            return normalized.storage
         }
         val scope = when (action) {
             NotesActionRegistry.PARSE, ACTION_NOTES_FIND_MUSIC -> "notes.read"
@@ -328,7 +348,7 @@ class PluginActionDispatcher(
             NotesActionRegistry.DELETE -> "notes.delete"
             else -> null
         } ?: return false
-        return permissions.actions.any { it.equals(scope, ignoreCase = true) }
+        return scope in normalized.actions
     }
 
     private suspend fun handleProfileAction(request: PluginActionRequest): JsonObject {
@@ -430,6 +450,7 @@ class PluginActionDispatcher(
         const val ACTION_MEDIA_NOW_PLAYING = "media.now_playing"
         const val ACTION_MEMORY_SAVE = "misc.memory_save"
         const val ACTION_MEMORY_RETRIEVE = "misc.memory_retrieve"
+        val LOCAL_LOG_ACTIONS = setOf(ACTION_LOG_INFO, ACTION_LOG_ERROR)
         const val MEMORY_UNAVAILABLE_MESSAGE = "Plugin storage is unavailable."
         private val MEMORY_KEY_PATTERN = Regex("^[A-Za-z0-9_.-]{1,64}$")
         const val UNSUPPORTED_ACTION_MESSAGE = "action not supported by Plugins host yet"

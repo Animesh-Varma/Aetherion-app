@@ -24,11 +24,23 @@ import ast
 import importlib.util
 import json
 import py_compile
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import sandbox
+
+# Permission scopes understood by the app host. Plugins declare these names (not raw action
+# names); the host rejects calls whose scope is not granted.
+ALLOWED_ACTION_SCOPES = frozenset({
+    "profile.read",
+    "media.read",
+    "notes.read",
+    "notes.create",
+    "notes.delete",
+})
+_HOSTNAME_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 
 METADATA_FIELDS = (
     "PLUGIN_ID",
@@ -90,8 +102,76 @@ def literal_permissions_from_source(path: Path) -> Dict[str, Any]:
     raise ValueError(f"Plugin {path.name} is missing PLUGIN_PERMISSIONS")
 
 
+def normalize_network_domains(value: Any, field: str = "network_domains") -> List[str]:
+    """Validate exact HTTPS hostnames and return lowercase, de-duplicated entries.
+
+    Accepted entries are canonical multi-label hostnames. Schemes, paths, ports, userinfo,
+    wildcards, surrounding whitespace, leading/trailing dots, IP literals and invalid labels
+    are rejected with a clear error instead of being silently repaired.
+    """
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list of strings")
+    result: List[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError(f"{field} entries must be strings")
+        if not item:
+            raise ValueError(f"{field} entry must not be empty; expected an exact hostname")
+        if item != item.strip() or any(ch.isspace() for ch in item):
+            raise ValueError(
+                f"{field} entry must not contain whitespace; expected an exact hostname: {item!r}"
+            )
+        lower = item.lower()
+        if any(token in lower for token in ("://", "/", "@", ":", "*", "?", "#")):
+            raise ValueError(
+                f"{field} entry must be an exact hostname without scheme, path, port, "
+                f"userinfo, or wildcard: {item!r}"
+            )
+        if lower.startswith(".") or lower.endswith(".") or ".." in lower:
+            raise ValueError(
+                f"{field} entry is not a valid exact hostname (leading/trailing dot or empty "
+                f"label): {item!r}"
+            )
+        if len(lower) > 253:
+            raise ValueError(f"{field} entry is not a valid exact hostname (too long): {item!r}")
+        labels = lower.split(".")
+        if len(labels) < 2:
+            raise ValueError(f"{field} entry must be a multi-label hostname: {item!r}")
+        if any(not _HOSTNAME_LABEL.fullmatch(label) for label in labels):
+            raise ValueError(f"{field} entry has an invalid hostname label: {item!r}")
+        if labels[-1].isdigit():
+            raise ValueError(
+                f"{field} entry must be a hostname, not an IP address: {item!r}"
+            )
+        if lower not in result:
+            result.append(lower)
+    return result
+
+
+def normalize_action_scopes(value: Any, field: str = "actions") -> List[str]:
+    """Validate declared permission scopes and return lowercase, de-duplicated entries."""
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list of strings")
+    result: List[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError(f"{field} entries must be strings")
+        if not item:
+            raise ValueError(f"{field} entry must not be empty")
+        if item != item.strip() or any(ch.isspace() for ch in item):
+            raise ValueError(f"{field} entry must not contain whitespace: {item!r}")
+        lower = item.lower()
+        if lower not in ALLOWED_ACTION_SCOPES:
+            raise ValueError(
+                f"{field} entry is not a supported permission scope: {item!r} "
+                f"(expected one of: {', '.join(sorted(ALLOWED_ACTION_SCOPES))})"
+            )
+        if lower not in result:
+            result.append(lower)
+    return result
+
+
 def _validate_permissions(path: Path, raw: Dict[str, Any]) -> Dict[str, Any]:
-    directories = []
     for key in ("actions", "network_domains", "secrets"):
         if key not in raw:
             raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS missing {key}")
@@ -105,9 +185,21 @@ def _validate_permissions(path: Path, raw: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS.{key} must be a bool")
     if "no_step" in raw and not isinstance(raw["no_step"], bool):
         raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS.no_step must be a bool")
+    try:
+        actions = normalize_action_scopes(
+            raw["actions"], field="PLUGIN_PERMISSIONS.actions"
+        )
+    except ValueError as exc:
+        raise ValueError(f"Plugin {path.name} {exc}") from exc
+    try:
+        domains = normalize_network_domains(
+            raw["network_domains"], field="PLUGIN_PERMISSIONS.network_domains"
+        )
+    except ValueError as exc:
+        raise ValueError(f"Plugin {path.name} {exc}") from exc
     return {
-        "actions": list(raw["actions"]),
-        "network_domains": list(raw["network_domains"]),
+        "actions": actions,
+        "network_domains": domains,
         "storage": raw["storage"],
         "secrets": list(raw["secrets"]),
         "background_work": raw["background_work"],
@@ -205,8 +297,13 @@ def metadata_from_module(module: Any, fallback_name: str = "") -> Dict[str, Any]
     raw_permissions = getattr(module, "PLUGIN_PERMISSIONS", None)
     if isinstance(raw_permissions, dict):
         info["permissions"] = {
-            "actions": [str(item) for item in raw_permissions.get("actions", []) if str(item)],
-            "network_domains": [str(item) for item in raw_permissions.get("network_domains", []) if str(item)],
+            "actions": normalize_action_scopes(
+                raw_permissions.get("actions", []), field="PLUGIN_PERMISSIONS.actions"
+            ),
+            "network_domains": normalize_network_domains(
+                raw_permissions.get("network_domains", []),
+                field="PLUGIN_PERMISSIONS.network_domains",
+            ),
             "storage": bool(raw_permissions.get("storage", False)),
             "secrets": [str(item) for item in raw_permissions.get("secrets", []) if str(item)],
             "background_work": bool(raw_permissions.get("background_work", False)),
@@ -235,8 +332,14 @@ def compile_plugins(src_dir: Path, out_dir: Path) -> Dict[str, Any]:
         if path.name.startswith("_"):
             continue
         sandbox.validate_file(str(path))
+        literal_permissions = literal_permissions_from_source(path)
+        permissions = _validate_permissions(path, literal_permissions)
         module = load_plugin_file(path)
         info = metadata_from_module(module, path.stem)
+        declared = getattr(module, "PLUGIN_PERMISSIONS", None)
+        if declared != literal_permissions:
+            raise ValueError(f"Plugin {path.name} PLUGIN_PERMISSIONS is not a static top-level literal")
+        info["permissions"] = permissions
         plugin_id = info["id"]
         if plugin_id in seen_ids:
             raise ValueError(f"Duplicate plugin id: {plugin_id}")

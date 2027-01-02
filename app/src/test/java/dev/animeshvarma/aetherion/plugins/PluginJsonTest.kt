@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class PluginJsonTest {
@@ -169,8 +170,173 @@ class PluginJsonTest {
         assertEquals(1, parsed.count { it.module == "plugins.set_note" })
         assertEquals(listOf("notes.create"), parsed[0].declaredPermissions?.actions)
         assertEquals(listOf("profile.read"), parsed[1].declaredPermissions?.actions)
+        assertEquals(listOf("ws.audioscrobbler.com"), parsed[1].declaredPermissions?.networkDomains)
         assertEquals(listOf("api_key"), parsed[1].declaredPermissions?.secrets)
         assertTrue(PluginJson.parseDiscoveredPlugins("not-json").isEmpty())
+    }
+
+    @Test
+    fun permissionPolicyAcceptsExactHostsNormalizesLowercaseAndRejectsMalformedValues() {
+        val valid = PluginPermissionPolicy.normalizeDomains(
+            listOf(
+                "lfm.xiffy.nl",
+                "WS.Audioscrobbler.com",
+                "api.last.fm",
+                "sub.domain.example.co.uk",
+                "api.last.fm"
+            )
+        )
+        assertEquals(
+            listOf(
+                "lfm.xiffy.nl",
+                "ws.audioscrobbler.com",
+                "api.last.fm",
+                "sub.domain.example.co.uk"
+            ),
+            valid
+        )
+        assertEquals(
+            listOf("profile.read", "notes.create"),
+            PluginPermissionPolicy.normalizeActions(
+                listOf("PROFILE.READ", "profile.read", "notes.create")
+            )
+        )
+        val invalid = listOf(
+            "",
+            " ",
+            " example.com",
+            "example.com ",
+            "exa mple.com",
+            "https://example.com",
+            "https://example.com/path",
+            "example.com/path",
+            "example.com:443",
+            "user@example.com",
+            "user:pass@example.com",
+            "*.example.com",
+            "*",
+            ".example.com",
+            "example.com.",
+            "example..com",
+            "-example.com",
+            "example-.com",
+            "exa_mple.com",
+            "localhost",
+            "127.0.0.1"
+        )
+        for (domain in invalid) {
+            try {
+                PluginPermissionPolicy.normalizeDomain(domain)
+                fail("Expected rejection for $domain")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message.orEmpty().contains("hostname") ||
+                    e.message.orEmpty().contains("IP") ||
+                    e.message.orEmpty().contains("empty"))
+                assertFalse(e.message.orEmpty().contains("secret"))
+            }
+        }
+        for (scope in listOf("", " notes.read", "notes.read ", "notes.unknown", "*")) {
+            try {
+                PluginPermissionPolicy.normalizeActions(listOf(scope))
+                fail("Expected rejection for $scope")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message.orEmpty().contains("actions"))
+            }
+        }
+    }
+
+    @Test
+    fun permissionsSignatureAndManifestParsingUseCanonicalValidatedPermissions() {
+        val upper = PluginPermissions(
+            actions = listOf("PROFILE.READ", "profile.read"),
+            networkDomains = listOf("WS.Audioscrobbler.com", "ws.audioscrobbler.com")
+        )
+        val lower = PluginPermissions(
+            actions = listOf("profile.read"),
+            networkDomains = listOf("ws.audioscrobbler.com")
+        )
+        assertTrue(upper.isValid())
+        assertEquals(lower.normalizedOrNull(), upper.normalizedOrNull())
+        assertEquals(lower.signature(), upper.signature())
+        assertEquals("profile.read", upper.normalizedOrNull()?.actions?.single())
+        assertEquals("ws.audioscrobbler.com", upper.normalizedOrNull()?.networkDomains?.single())
+
+        val invalid = PluginPermissions(networkDomains = listOf("*.example.com"))
+        assertFalse(invalid.isValid())
+        assertFalse(invalid.signature() == lower.signature())
+        assertTrue(invalid.signature().startsWith("invalid|"))
+
+        val raw = """
+            {
+              "version": 1,
+              "plugins": [{
+                "id": "tool",
+                "module": "custom.tool",
+                "title": "Tool",
+                "version": "1.0.0",
+                "publisher": "Publisher",
+                "hash": "abc123",
+                "source": "hub",
+                "hub_reviewed": true,
+                "permissions": {
+                  "actions": ["PROFILE.READ", "profile.read"],
+                  "network_domains": ["API.Example.com", "api.example.com"]
+                }
+              }]
+            }
+        """.trimIndent()
+        val parsed = PluginJson.parseManifestFile(raw).plugins.single()
+        assertEquals(listOf("profile.read"), parsed.permissions.actions)
+        assertEquals(listOf("api.example.com"), parsed.permissions.networkDomains)
+        assertTrue(PluginManifestRepository.validManifest(parsed))
+        assertFalse(PluginManifestRepository.validManifest(parsed.copy(permissions = invalid)))
+
+        val badManifest = raw.replace("API.Example.com", "*.example.com")
+        try {
+            PluginJson.parseManifestFile(badManifest)
+            fail("Expected invalid manifest permissions rejection")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message.orEmpty().contains("manifest permissions"))
+        }
+    }
+
+    @Test
+    fun parseDiscoveredPluginsDropsEntriesWithInvalidDeclaredPermissions() {
+        val raw = """
+            [
+              {
+                "module": "custom.good",
+                "declared_permissions": {
+                  "actions": ["PROFILE.READ"],
+                  "network_domains": ["API.Example.com", "api.example.com"],
+                  "storage": false,
+                  "secrets": []
+                }
+              },
+              {
+                "module": "custom.bad_host",
+                "declared_permissions": {
+                  "actions": ["profile.read"],
+                  "network_domains": ["*.example.com"],
+                  "storage": false,
+                  "secrets": []
+                }
+              },
+              {
+                "module": "custom.bad_scope",
+                "declared_permissions": {
+                  "actions": ["notes.unknown"],
+                  "network_domains": [],
+                  "storage": false,
+                  "secrets": []
+                }
+              }
+            ]
+        """.trimIndent()
+        val parsed = PluginJson.parseDiscoveredPlugins(raw)
+        assertEquals(listOf("custom.good"), parsed.map { it.module })
+        assertEquals(listOf("profile.read"), parsed.single().declaredPermissions?.actions)
+        assertEquals(listOf("api.example.com"), parsed.single().declaredPermissions?.networkDomains)
     }
 
     @Test

@@ -145,6 +145,56 @@ class PluginConsentPolicyTest {
 
 
     @Test
+    fun invalidNetworkDomainPermissionsNeverMatchConsentOrSkipReprompting() {
+        val invalid = base.copy(networkDomains = listOf("*.example.com"))
+        val invalidGrant = UnofficialConsentSnapshot(hash = "hash-a", permissions = invalid)
+        assertFalse(
+            PluginConsentPolicy.unofficialGrantMatches(invalidGrant, "hash-a", invalid)
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialConsentRequired(invalidGrant, "hash-a", invalid)
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialExpanded(
+                UnofficialConsentSnapshot(hash = "hash-a", permissions = base),
+                invalid
+            )
+        )
+        assertTrue(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = invalid,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
+            )
+        )
+        // Case/duplicate changes normalize to the same consent snapshot.
+        val uppercase = base.copy(
+            actions = listOf("NOTES.CREATE", "notes.create"),
+            networkDomains = listOf("WS.Audioscrobbler.com", "ws.audioscrobbler.com")
+        )
+        assertTrue(
+            PluginConsentPolicy.unofficialGrantMatches(
+                UnofficialConsentSnapshot(hash = "hash-a", permissions = base),
+                "hash-a",
+                uppercase
+            )
+        )
+        assertFalse(
+            PluginConsentPolicy.hubConsentRequired(
+                optOut = true,
+                previouslyGranted = base,
+                hasStoredConsent = true,
+                currentPermissions = uppercase,
+                previousBackgroundSyncSeconds = 0,
+                currentBackgroundSyncSeconds = 0
+            )
+        )
+    }
+
+    @Test
     fun finalInstallStepIsImmediateForHubAndLocalInstalls() {
         assertTrue(PluginConsentFlowPolicy.isFinalStep(PluginConsentFlowPolicy.LAST_STEP))
         assertTrue(PluginConsentFlowPolicy.confirmEnabled(
